@@ -22,6 +22,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,7 +45,7 @@ import dev.javaijafoi.linha.data.hasCalendarPermission
 import dev.javaijafoi.linha.data.hasLocationPermission
 import dev.javaijafoi.linha.data.loadCalendarPreviewEvents
 import dev.javaijafoi.linha.data.loadCalendars
-import dev.javaijafoi.linha.data.loadEvents
+import dev.javaijafoi.linha.data.loadEventsInRange
 import dev.javaijafoi.linha.data.loadIcsEvents
 import dev.javaijafoi.linha.data.loadNews
 import dev.javaijafoi.linha.data.loadNextAlarm
@@ -106,6 +107,10 @@ class MainActivity : ComponentActivity() {
                 mutableStateOf(if (settings.wizardDone) Screen.HOME else Screen.WIZARD)
             }
             var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+            var loadedDays by remember { mutableIntStateOf(14) }
+            val initCal = remember { Calendar.getInstance() }
+            var monthViewYear by remember { mutableIntStateOf(initCal.get(Calendar.YEAR)) }
+            var monthViewMonth by remember { mutableIntStateOf(initCal.get(Calendar.MONTH)) }
             var calendars by remember { mutableStateOf<List<CalendarAccount>>(emptyList()) }
             var events by remember { mutableStateOf<List<CalEvent>>(emptyList()) }
             var previewEvents by remember { mutableStateOf<List<CalEvent>>(emptyList()) }
@@ -148,11 +153,33 @@ class MainActivity : ComponentActivity() {
                     }
                     calendars = deviceCals + icsCals
 
+                    val startCal = Calendar.getInstance().apply {
+                        set(Calendar.HOUR_OF_DAY, 0)
+                        set(Calendar.MINUTE, 0)
+                        set(Calendar.SECOND, 0)
+                        set(Calendar.MILLISECOND, 0)
+                    }
+                    val todayStartMs = startCal.timeInMillis
+                    val horizonEndMs = (startCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, loadedDays) }.timeInMillis
+                    val previewEndMs = (startCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 14) }.timeInMillis
+
+                    val monthStartCal = Calendar.getInstance().apply {
+                        set(monthViewYear, monthViewMonth, 1, 0, 0, 0)
+                        set(Calendar.MILLISECOND, 0)
+                    }
+                    val monthStartMs = monthStartCal.timeInMillis
+                    val monthEndMs = (monthStartCal.clone() as Calendar).apply { add(Calendar.MONTH, 1) }.timeInMillis
+
+                    val rangeStartMs = minOf(todayStartMs, monthStartMs)
+                    val rangeEndMs = maxOf(horizonEndMs, monthEndMs)
+
                     val deviceEvents = if (hasCalendarPermission(this@MainActivity)) {
-                        loadEvents(
+                        loadEventsInRange(
                             this@MainActivity,
                             curSettings.selectedCalendarIds,
-                            curSettings.calendarFilterConfigured
+                            curSettings.calendarFilterConfigured,
+                            rangeStartMs,
+                            rangeEndMs
                         )
                     } else {
                         emptyList()
@@ -163,25 +190,15 @@ class MainActivity : ComponentActivity() {
                         emptyList()
                     }
 
-                    val startCal = Calendar.getInstance().apply {
-                        set(Calendar.HOUR_OF_DAY, 0)
-                        set(Calendar.MINUTE, 0)
-                        set(Calendar.SECOND, 0)
-                        set(Calendar.MILLISECOND, 0)
-                    }
-                    val startMs = startCal.timeInMillis
-                    val endTwoDaysMs = (startCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 2) }.timeInMillis
-                    val endFourteenDaysMs = (startCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 14) }.timeInMillis
-
-                    val icsPreview = loadIcsEvents(
+                    val icsLoaded = loadIcsEvents(
                         this@MainActivity,
                         curSettings.icsFeeds,
-                        startMs,
-                        endFourteenDaysMs
+                        rangeStartMs,
+                        rangeEndMs
                     )
-                    val icsVisible = icsPreview.filter { ev ->
-                        ev.startMs < endTwoDaysMs &&
-                            (!curSettings.calendarFilterConfigured || ev.calendarId in curSettings.selectedCalendarIds)
+                    val icsPreview = icsLoaded.filter { it.startMs in todayStartMs until previewEndMs }
+                    val icsVisible = icsLoaded.filter { ev ->
+                        !curSettings.calendarFilterConfigured || ev.calendarId in curSettings.selectedCalendarIds
                     }
 
                     events = (deviceEvents + icsVisible).sortedBy { it.startMs }
@@ -304,7 +321,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(settings.selectedCalendarIds, settings.calendarFilterConfigured, settings.icsFeeds, permTick) {
+            LaunchedEffect(
+                settings.selectedCalendarIds,
+                settings.calendarFilterConfigured,
+                settings.icsFeeds,
+                permTick,
+                loadedDays,
+                monthViewYear,
+                monthViewMonth
+            ) {
                 refreshEventsAndCalendars()
             }
 
@@ -378,7 +403,11 @@ class MainActivity : ComponentActivity() {
                                 is dev.javaijafoi.linha.data.UpdateState.Available -> u.release.versionName
                                 is dev.javaijafoi.linha.data.UpdateState.ReadyToInstall -> u.release.versionName
                                 else -> null
-                            }
+                            },
+                            loadedDays = loadedDays,
+                            maxDays = 90,
+                            monthViewYear = monthViewYear,
+                            monthViewMonth = monthViewMonth
                         ),
                         actions = HomeActions(
                             onOpenDrawer = { screen = Screen.DRAWER },
@@ -400,6 +429,20 @@ class MainActivity : ComponentActivity() {
                             onOpenNotifPermission = { openNotificationListenerSettings() },
                             onOpenCalendarPermission = {
                                 permLauncher.launch(arrayOf(Manifest.permission.READ_CALENDAR))
+                            },
+                            onLoadMoreDays = {
+                                if (loadedDays < 90) loadedDays = (loadedDays + 21).coerceAtMost(90)
+                            },
+                            onViewMonthChanged = { y, m ->
+                                monthViewYear = y
+                                monthViewMonth = m
+                            },
+                            onEnsureDateLoaded = { dayStartMs ->
+                                val todayStart = dev.javaijafoi.linha.ui.startOfDayMs(nowMs)
+                                val diff = ((dayStartMs - todayStart) / 86_400_000L).toInt().coerceAtLeast(0)
+                                if (diff + 7 > loadedDays) {
+                                    loadedDays = (diff + 10).coerceAtMost(90)
+                                }
                             }
                         )
                     )

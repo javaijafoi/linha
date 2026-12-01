@@ -35,13 +35,23 @@ data class Entry(
     val accentHex: Int? = null
 )
 
+data class DaySection(
+    val dayKey: String,
+    val dayStartMs: Long,
+    val offsetFromToday: Int,
+    val headerLabel: String,
+    val entries: List<Entry>
+)
+
 data class TimelineModel(
     val hiddenPastCount: Int,
     val pastEntries: List<Entry>,
     val todayEntries: List<Entry>,
     val showTomorrowFull: Boolean,
     val tomorrowLabel: String,
-    val tomorrowEntries: List<Entry>
+    val tomorrowEntries: List<Entry>,
+    val futureDays: List<DaySection> = emptyList(),
+    val eventDayKeys: Set<String> = emptySet()
 )
 
 private val ptBr = Locale("pt", "BR")
@@ -52,13 +62,68 @@ fun formatHHmm(ms: Long): String =
 fun formatShortDate(ms: Long): String =
     SimpleDateFormat("EEE, d MMM", ptBr).format(Date(ms)).replace(".", "")
 
+fun dayKeyFor(ms: Long): String =
+    SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(ms))
+
+fun startOfDayMs(ms: Long): Long =
+    Calendar.getInstance().apply {
+        timeInMillis = ms
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
+fun startOfDayMs(year: Int, monthZeroBased: Int, dayOfMonth: Int): Long =
+    Calendar.getInstance().apply {
+        set(year, monthZeroBased, dayOfMonth, 0, 0, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
+fun formatDaySectionHeader(dayStartMs: Long, offsetFromToday: Int): String = when (offsetFromToday) {
+    0 -> "hoje"
+    1 -> "amanhã · ${formatShortDate(dayStartMs)}"
+    else -> formatShortDate(dayStartMs)
+}
+
+private fun eventToEntry(ev: CalEvent, nowMs: Long): Entry {
+    val timeStr = if (ev.allDay) "dia" else formatHHmm(ev.startMs)
+    val sub = buildString {
+        val diffMin = ((ev.startMs - nowMs) / 60_000L).toInt()
+        if (!ev.allDay && diffMin in 1..90) {
+            append("em $diffMin min")
+        } else if (!ev.allDay && ev.startMs <= nowMs && ev.endMs > nowMs) {
+            append("acontecendo agora")
+        }
+        if (ev.location.isNotBlank()) {
+            if (isNotEmpty()) append(" · ")
+            append(ev.location)
+        }
+        if (ev.calendarName.isNotBlank() && isEmpty()) {
+            append(ev.calendarName)
+        }
+    }
+    return Entry(
+        id = "ev:${ev.id}:${ev.startMs}",
+        kind = Kind.EVENT,
+        timeLabel = timeStr,
+        title = ev.title,
+        subtitle = sub,
+        sortMs = ev.startMs,
+        event = ev,
+        accentHex = ev.calendarColor
+    )
+}
+
 fun buildTimeline(
     nowMs: Long,
     settings: LauncherSettings,
     notifs: List<NotifItem>,
     events: List<CalEvent>,
     weather: Weather?,
-    alarm: AlarmInfo?
+    alarm: AlarmInfo?,
+    horizonDays: Int = 2,
+    pinnedDayKey: String? = null
 ): TimelineModel {
     val windowMs = settings.pastHours * 3_600_000L
     val unmuted = notifs.filter { it.packageName !in settings.mutedNotifPackages }
@@ -109,19 +174,11 @@ fun buildTimeline(
             }
     }
 
-    val startOfToday = Calendar.getInstance().apply {
-        timeInMillis = nowMs
-        set(Calendar.HOUR_OF_DAY, 0)
-        set(Calendar.MINUTE, 0)
-        set(Calendar.SECOND, 0)
-        set(Calendar.MILLISECOND, 0)
-    }.timeInMillis
-
+    val startOfToday = startOfDayMs(nowMs)
     val startOfTomorrow = Calendar.getInstance().apply {
         timeInMillis = startOfToday
         add(Calendar.DAY_OF_YEAR, 1)
     }.timeInMillis
-
     val endOfTomorrow = Calendar.getInstance().apply {
         timeInMillis = startOfTomorrow
         add(Calendar.DAY_OF_YEAR, 1)
@@ -129,41 +186,24 @@ fun buildTimeline(
 
     val todayRaw = mutableListOf<Entry>()
     val tomorrowRaw = mutableListOf<Entry>()
+    val futureByKey = linkedMapOf<String, MutableList<Entry>>()
+    val eventDayKeys = hashSetOf<String>()
 
     for (ev in events) {
         if (settings.calendarFilterConfigured && ev.calendarId !in settings.selectedCalendarIds) {
             continue
         }
-        val timeStr = if (ev.allDay) "dia" else formatHHmm(ev.startMs)
-        val sub = buildString {
-            val diffMin = ((ev.startMs - nowMs) / 60_000L).toInt()
-            if (!ev.allDay && diffMin in 1..90) {
-                append("em $diffMin min")
-            } else if (!ev.allDay && ev.startMs <= nowMs && ev.endMs > nowMs) {
-                append("acontecendo agora")
-            }
-            if (ev.location.isNotBlank()) {
-                if (isNotEmpty()) append(" · ")
-                append(ev.location)
-            }
-            if (ev.calendarName.isNotBlank() && isEmpty()) {
-                append(ev.calendarName)
-            }
+        val key = dayKeyFor(ev.startMs)
+        if (ev.endMs > nowMs) {
+            eventDayKeys += key
         }
-        val entry = Entry(
-            id = "ev:${ev.id}:${ev.startMs}",
-            kind = Kind.EVENT,
-            timeLabel = timeStr,
-            title = ev.title,
-            subtitle = sub,
-            sortMs = ev.startMs,
-            event = ev,
-            accentHex = ev.calendarColor
-        )
+        val entry = eventToEntry(ev, nowMs)
         if (ev.startMs in startOfToday until startOfTomorrow && ev.endMs > nowMs) {
             todayRaw += entry
         } else if (ev.startMs in startOfTomorrow until endOfTomorrow) {
             tomorrowRaw += entry
+        } else if (ev.startMs >= endOfTomorrow) {
+            futureByKey.getOrPut(key) { mutableListOf() }.add(entry)
         }
     }
 
@@ -236,12 +276,67 @@ fun buildTimeline(
         "amanhã"
     }
 
+    val futureDays = mutableListOf<DaySection>()
+    if (horizonDays > 2) {
+        val iterCal = Calendar.getInstance().apply {
+            timeInMillis = startOfToday
+            add(Calendar.DAY_OF_YEAR, 2)
+        }
+        for (offset in 2 until horizonDays) {
+            val dayStart = iterCal.timeInMillis
+            val key = dayKeyFor(dayStart)
+            val entries = futureByKey[key]?.sortedBy { it.sortMs }.orEmpty()
+            if (entries.isNotEmpty() || key == pinnedDayKey) {
+                futureDays += DaySection(
+                    dayKey = key,
+                    dayStartMs = dayStart,
+                    offsetFromToday = offset,
+                    headerLabel = formatDaySectionHeader(dayStart, offset),
+                    entries = entries
+                )
+            }
+            iterCal.add(Calendar.DAY_OF_YEAR, 1)
+        }
+    }
+
     return TimelineModel(
         hiddenPastCount = hiddenPastCount,
         pastEntries = pastEntries,
         todayEntries = sortedToday,
         showTomorrowFull = showTomorrowFull,
         tomorrowLabel = tomorrowLabel,
-        tomorrowEntries = tomorrowVisible
+        tomorrowEntries = tomorrowVisible,
+        futureDays = futureDays,
+        eventDayKeys = eventDayKeys
     )
+}
+
+fun buildSingleDayEntries(
+    dayKey: String,
+    nowMs: Long,
+    settings: LauncherSettings,
+    events: List<CalEvent>,
+    alarm: AlarmInfo?
+): List<Entry> {
+    val out = mutableListOf<Entry>()
+    for (ev in events) {
+        if (settings.calendarFilterConfigured && ev.calendarId !in settings.selectedCalendarIds) {
+            continue
+        }
+        if (dayKeyFor(ev.startMs) == dayKey) {
+            out += eventToEntry(ev, nowMs)
+        }
+    }
+    if (alarm != null && alarm.triggerMs > nowMs && dayKeyFor(alarm.triggerMs) == dayKey) {
+        out += Entry(
+            id = "alarm:${alarm.triggerMs}",
+            kind = Kind.ALARM,
+            timeLabel = formatHHmm(alarm.triggerMs),
+            title = alarm.label,
+            subtitle = "",
+            sortMs = alarm.triggerMs
+        )
+    }
+    return out.sortedBy { it.sortMs }
+        .mapIndexed { idx, e -> if (idx == 0) e.copy(isNow = true) else e }
 }

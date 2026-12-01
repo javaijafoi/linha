@@ -2,7 +2,9 @@
 
 Launcher minimalista para o Poco X6 (HyperOS, Android 15/16). Kotlin + Jetpack Compose, `minSdk 29`, `targetSdk 35`.
 
-## O que tem (v0.4.0)
+## O que tem (v0.5.0)
+- **Faixa de 7 dias + Mini-calendário mensal expansível**: navegue pelos próximos dias na faixa superior (no lugar da faixa de clima), ou expanda o mês completo tocando na data / ícone de calendário para navegar entre meses.
+- **Scroll infinito na timeline + botão `↑ agora`**: carregue os próximos dias progressivamente (até 90 dias) com sincronia automática na faixa do topo e pílula flutuante para voltar ao presente com 1 toque.
 - **Gestos configuráveis na Home e na Gaveta**: defina o que cada direção faz (ex.: arrastar da direita para a esquerda abre o Google/Discover, para baixo abre notificações).
 - **Assistente de configuração inicial (Wizard)**: escolha cores/fundo, marque seus **apps favoritos**, selecione **quais agendas** exibir com **prévia ao vivo dos próximos 14 dias** e siga o guia do HyperOS.
 - **Agenda Microsoft / Outlook**: sincronize via app Outlook ou cole um link `.ics` (Outlook web / Microsoft 365) com suporte a fusos Windows e recorrências.

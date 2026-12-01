@@ -78,6 +78,25 @@ enum class WeatherMode(val key: String, val label: String) {
     }
 }
 
+enum class TopStripMode(val key: String, val label: String) {
+    DIAS("dias", "Faixa de 7 dias"),
+    CLIMA("clima", "Faixa de clima"),
+    NENHUMA("nenhuma", "Nenhuma (só scroll)");
+
+    companion object {
+        fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: DIAS
+    }
+}
+
+enum class DayTapMode(val key: String, val label: String) {
+    PULAR("pular", "Pular no scroll"),
+    FILTRAR("filtrar", "Filtrar só o dia");
+
+    companion object {
+        fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: PULAR
+    }
+}
+
 enum class TlStyle(val key: String, val label: String) {
     LINHA("linha", "Linha e pontos"),
     LIMPO("limpo", "Só horários"),
@@ -207,6 +226,9 @@ data class LauncherSettings(
     val clockSize: ClockSize = ClockSize.M,
     val clockPos: ClockPos = ClockPos.ESQUERDA,
     val weatherMode: WeatherMode = WeatherMode.FAIXA,
+    val topStripMode: TopStripMode = TopStripMode.DIAS,
+    val dayTapMode: DayTapMode = DayTapMode.PULAR,
+    val autoCollapseMonth: Boolean = true,
     val tlStyle: TlStyle = TlStyle.LINHA,
     val density: Density = Density.NORMAL,
     val pastHours: Int = 3,
@@ -267,6 +289,9 @@ class SettingsStore(context: Context) {
             clockSize = ClockSize.fromKey(prefs.getString("clock_size", null)),
             clockPos = ClockPos.fromKey(prefs.getString("clock_pos", null)),
             weatherMode = WeatherMode.fromKey(prefs.getString("weather_mode", null)),
+            topStripMode = TopStripMode.fromKey(prefs.getString("top_strip_mode", null)),
+            dayTapMode = DayTapMode.fromKey(prefs.getString("day_tap_mode", null)),
+            autoCollapseMonth = prefs.getBoolean("auto_collapse_month", true),
             tlStyle = TlStyle.fromKey(prefs.getString("tl_style", null)),
             density = Density.fromKey(prefs.getString("density", null)),
             pastHours = prefs.getInt("past_hours", 3).coerceIn(1, 12),
@@ -327,6 +352,9 @@ class SettingsStore(context: Context) {
             .putString("clock_size", s.clockSize.key)
             .putString("clock_pos", s.clockPos.key)
             .putString("weather_mode", s.weatherMode.key)
+            .putString("top_strip_mode", s.topStripMode.key)
+            .putString("day_tap_mode", s.dayTapMode.key)
+            .putBoolean("auto_collapse_month", s.autoCollapseMonth)
             .putString("tl_style", s.tlStyle.key)
             .putString("density", s.density.key)
             .putInt("past_hours", s.pastHours)

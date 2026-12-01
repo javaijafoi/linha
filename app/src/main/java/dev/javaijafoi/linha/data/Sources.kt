@@ -147,10 +147,7 @@ suspend fun loadEvents(
     context: Context,
     selectedCalendarIds: Set<Long>,
     calendarFilterConfigured: Boolean
-): List<CalEvent> = withContext(Dispatchers.IO) {
-    if (!hasCalendarPermission(context)) return@withContext emptyList()
-    if (calendarFilterConfigured && selectedCalendarIds.isEmpty()) return@withContext emptyList()
-
+): List<CalEvent> {
     val cal = Calendar.getInstance().apply {
         set(Calendar.HOUR_OF_DAY, 0)
         set(Calendar.MINUTE, 0)
@@ -160,6 +157,19 @@ suspend fun loadEvents(
     val startMs = cal.timeInMillis
     cal.add(Calendar.DAY_OF_YEAR, 2)
     val endMs = cal.timeInMillis
+
+    return loadEventsInRange(context, selectedCalendarIds, calendarFilterConfigured, startMs, endMs)
+}
+
+suspend fun loadEventsInRange(
+    context: Context,
+    selectedCalendarIds: Set<Long>,
+    calendarFilterConfigured: Boolean,
+    startMs: Long,
+    endMs: Long
+): List<CalEvent> = withContext(Dispatchers.IO) {
+    if (!hasCalendarPermission(context)) return@withContext emptyList()
+    if (calendarFilterConfigured && selectedCalendarIds.isEmpty()) return@withContext emptyList()
 
     queryInstances(context, startMs, endMs) { calId, visible ->
         if (calendarFilterConfigured) calId in selectedCalendarIds else visible

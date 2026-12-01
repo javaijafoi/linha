@@ -42,6 +42,7 @@ import dev.javaijafoi.linha.data.CalEvent
 import dev.javaijafoi.linha.data.CalendarAccount
 import dev.javaijafoi.linha.data.ClockPos
 import dev.javaijafoi.linha.data.ClockSize
+import dev.javaijafoi.linha.data.DayTapMode
 import dev.javaijafoi.linha.data.Density
 import dev.javaijafoi.linha.data.DrawerFormat
 import dev.javaijafoi.linha.data.DrawerGestureAction
@@ -54,6 +55,7 @@ import dev.javaijafoi.linha.data.SearchBarMode
 import dev.javaijafoi.linha.data.TimeFont
 import dev.javaijafoi.linha.data.TlStyle
 import dev.javaijafoi.linha.data.TomorrowMode
+import dev.javaijafoi.linha.data.TopStripMode
 import dev.javaijafoi.linha.data.WeatherMode
 
 data class SettingsActions(
@@ -171,6 +173,20 @@ fun SettingsScreen(
                     }
                     OptionRow("Posição", ClockPos.entries, settings.clockPos, pal, label = { it.label }) { v ->
                         actions.onUpdate { it.copy(clockPos = v) }
+                    }
+                }
+            }
+
+            item {
+                SettingGroup("Agenda e faixa do topo", cardUi, lineUi, pal) {
+                    OptionRow("Faixa no topo", TopStripMode.entries, settings.topStripMode, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(topStripMode = v) }
+                    }
+                    OptionRow("Ao tocar um dia", DayTapMode.entries, settings.dayTapMode, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(dayTapMode = v) }
+                    }
+                    OptionRow("Recolher mês ao escolher dia", listOf(true, false), settings.autoCollapseMonth, pal, label = { if (it) "Sim" else "Não" }) { v ->
+                        actions.onUpdate { it.copy(autoCollapseMonth = v) }
                     }
                 }
             }

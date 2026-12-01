@@ -89,7 +89,9 @@ data class HomeData(
     val alarm: AlarmInfo?,
     val favoriteApps: List<AppEntry>,
     val hasNotifAccess: Boolean,
-    val hasCalendarPerm: Boolean
+    val hasCalendarPerm: Boolean,
+    /** Versão nova disponível no GitHub (null se não há). */
+    val updateVersion: String? = null
 )
 
 data class HomeActions(
@@ -103,7 +105,8 @@ data class HomeActions(
     val onMuteApp: (String) -> Unit,
     val onLaunchApp: (AppEntry) -> Unit,
     val onOpenNotifPermission: () -> Unit,
-    val onOpenCalendarPermission: () -> Unit
+    val onOpenCalendarPermission: () -> Unit,
+    val onOpenUpdate: () -> Unit = {}
 )
 
 @Composable
@@ -286,6 +289,27 @@ fun HomeScreen(
                 .weight(1f)
                 .fillMaxWidth()
         ) {
+            if (data.updateVersion != null) {
+                item(key = "update") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(pal.cardBg)
+                            .border(1.dp, pal.line, RoundedCornerShape(10.dp))
+                            .clickable { actions.onOpenUpdate() }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = "Linha ${data.updateVersion} disponível · toque para atualizar",
+                            color = pal.accent,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+
             if (!data.hasNotifAccess) {
                 item(key = "perm:notif") {
                     Box(

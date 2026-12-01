@@ -12,8 +12,12 @@ android {
         applicationId = "dev.javaijafoi.linha"
         minSdk = 29
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.4.0"
+        versionCode = 6
+        versionName = "0.4.1"
+
+        // O toque duplo que apaga a tela (serviço de acessibilidade) foi desligado:
+        // o HyperOS/Play Protect bloqueava a instalação. Fica uma versão só.
+        buildConfigField("boolean", "HAS_LOCK", "false")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -55,21 +59,6 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
-    }
-
-    // "completo": tudo, inclusive o toque duplo que apaga a tela (acessibilidade).
-    // "leve": sem serviço de acessibilidade e sem QUERY_ALL_PACKAGES, para o
-    // HyperOS/Play Protect não bloquear a instalação.
-    flavorDimensions += "perms"
-    productFlavors {
-        create("completo") {
-            dimension = "perms"
-            buildConfigField("boolean", "HAS_LOCK", "true")
-        }
-        create("leve") {
-            dimension = "perms"
-            buildConfigField("boolean", "HAS_LOCK", "false")
-        }
     }
 
     packaging {

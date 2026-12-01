@@ -115,6 +115,8 @@ class MainActivity : ComponentActivity() {
             var newsLoading by remember { mutableStateOf(false) }
             var newsUpdatedMs by remember { mutableStateOf<Long?>(null) }
             var resumeTick by remember { mutableLongStateOf(0L) }
+            val updateState by dev.javaijafoi.linha.data.UpdateManager.state.collectAsState()
+            LaunchedEffect(resumeTick) { dev.javaijafoi.linha.data.UpdateManager.check() }
             // Botão Início volta sempre para a home (menos durante o assistente).
             LaunchedEffect(homeTick) {
                 if (homeTick != 0L && screen != Screen.WIZARD) screen = Screen.HOME
@@ -371,12 +373,18 @@ class MainActivity : ComponentActivity() {
                             alarm = alarm,
                             favoriteApps = favoriteApps,
                             hasNotifAccess = hasNotifAccess,
-                            hasCalendarPerm = hasCalPerm
+                            hasCalendarPerm = hasCalPerm,
+                            updateVersion = when (val u = updateState) {
+                                is dev.javaijafoi.linha.data.UpdateState.Available -> u.release.versionName
+                                is dev.javaijafoi.linha.data.UpdateState.ReadyToInstall -> u.release.versionName
+                                else -> null
+                            }
                         ),
                         actions = HomeActions(
                             onOpenDrawer = { screen = Screen.DRAWER },
                             onHomeGesture = { action -> executeHomeGesture(action) },
                             onOpenSettings = { screen = Screen.SETTINGS },
+                            onOpenUpdate = { dev.javaijafoi.linha.data.UpdateManager.downloadAndInstall(this@MainActivity) },
                             onOpenClock = { openClockApp() },
                             onOpenCalendar = { openCalendarApp() },
                             onDismissNotif = { item -> NotifStore.dismiss(item.key) },
@@ -462,8 +470,10 @@ class MainActivity : ComponentActivity() {
                             onOpenOutlook = { openOutlookApp() },
                             onAddIcsFeed = { name, url -> addIcsFeed(name, url) },
                             onRemoveIcsFeed = { id -> removeIcsFeed(id) },
+                            onUpdateApp = { dev.javaijafoi.linha.data.UpdateManager.downloadAndInstall(this@MainActivity) },
                             onBack = { screen = Screen.HOME }
-                        )
+                        ),
+                        updateState = updateState
                     )
                 }
             }

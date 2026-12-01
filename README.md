@@ -3,7 +3,7 @@
 Launcher minimalista para o Poco X6 (HyperOS, Android 15/16). Kotlin + Jetpack Compose, `minSdk 29`, `targetSdk 35`.
 
 ## O que tem (v0.4.0)
-- **Gestos configuráveis na Home e na Gaveta**: defina o que cada direção faz (ex.: arrastar da direita para a esquerda abre o Google/Discover, para baixo abre notificações, toque duplo apaga a tela).
+- **Gestos configuráveis na Home e na Gaveta**: defina o que cada direção faz (ex.: arrastar da direita para a esquerda abre o Google/Discover, para baixo abre notificações).
 - **Assistente de configuração inicial (Wizard)**: escolha cores/fundo, marque seus **apps favoritos**, selecione **quais agendas** exibir com **prévia ao vivo dos próximos 14 dias** e siga o guia do HyperOS.
 - **Agenda Microsoft / Outlook**: sincronize via app Outlook ou cole um link `.ics` (Outlook web / Microsoft 365) com suporte a fusos Windows e recorrências.
 - **Home em linha do tempo**: notificações anteriores acima do `agora`, depois eventos da agenda selecionada, avisos de clima e o próximo alarme. Amanhã aparece à noite (ou sempre, se escolhido).
@@ -14,7 +14,8 @@ Launcher minimalista para o Poco X6 (HyperOS, Android 15/16). Kotlin + Jetpack C
 - **Toque duplo** apaga a tela (serviço de acessibilidade opcional), **segurar** na home (ou tocar no ícone discreto de engrenagem) abre os Ajustes.
 - **Ajustes** com prévia ao vivo, todas as opções do configurador e seletor de agendas.
 
-- **Duas versões**: `completo` (com o toque duplo que apaga a tela, via acessibilidade) e `leve` (sem acessibilidade e sem `QUERY_ALL_PACKAGES`, para o HyperOS/Play Protect não bloquear).
+- **Uma versão só**, sem serviço de acessibilidade e sem `QUERY_ALL_PACKAGES`, para o HyperOS/Play Protect não bloquear a instalação (o "toque duplo apaga a tela" saiu por isso).
+- **Atualização pelo próprio app**: o Linha procura a última versão em GitHub Releases, avisa na home e em Ajustes → Atualizações, baixa o APK e abre o instalador.
 - **APK pequeno** (~3 MB, R8) e **assinatura fixa** em `.signing/debug.keystore` (fora do git): cada versão nova instala por cima da anterior.
 - **Fontes empacotadas**: Inter, Space Grotesk, JetBrains Mono e Newsreader.
 
@@ -23,8 +24,8 @@ Precisa do Android SDK (platform 35, build-tools 35) e acesso a `dl.google.com` 
 
 ```bash
 echo "sdk.dir=$ANDROID_HOME" > local.properties
-./gradlew testCompletoReleaseUnitTest assembleCompletoRelease assembleLeveRelease
-# APKs: app/build/outputs/apk/{completo,leve}/release/
+./gradlew testReleaseUnitTest assembleRelease
+# APK: app/build/outputs/apk/release/app-release.apk
 # Assinados com .signing/debug.keystore (se existir) ou com a chave de debug local.
 ```
 

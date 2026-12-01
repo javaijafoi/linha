@@ -69,6 +69,7 @@ data class SettingsActions(
     val onOpenOutlook: () -> Unit,
     val onAddIcsFeed: (String, String) -> Unit,
     val onRemoveIcsFeed: (Long) -> Unit,
+    val onUpdateApp: () -> Unit = {},
     val onBack: () -> Unit
 )
 
@@ -83,7 +84,8 @@ fun SettingsScreen(
     hasCalendarPerm: Boolean,
     hasLocationPerm: Boolean,
     hasLockAccess: Boolean,
-    actions: SettingsActions
+    actions: SettingsActions,
+    updateState: dev.javaijafoi.linha.data.UpdateState = dev.javaijafoi.linha.data.UpdateState.Idle
 ) {
     val pal = paletteFor(settings)
     val bgUi = Color(0xFF121214)
@@ -381,6 +383,29 @@ fun SettingsScreen(
                         pal = pal,
                         active = false,
                         onClick = actions.onOpenHomeSettings
+                    )
+                }
+            }
+
+            item {
+                SettingGroup("Atualizações", cardUi, lineUi, pal) {
+                    val current = dev.javaijafoi.linha.BuildConfig.VERSION_NAME
+                    val (sub, btn, busy) = when (updateState) {
+                        is dev.javaijafoi.linha.data.UpdateState.Idle -> Triple("Versão $current", "Verificar", false)
+                        is dev.javaijafoi.linha.data.UpdateState.Checking -> Triple("Versão $current · verificando…", "…", true)
+                        is dev.javaijafoi.linha.data.UpdateState.UpToDate -> Triple("Versão $current · é a mais nova", "Verificar", false)
+                        is dev.javaijafoi.linha.data.UpdateState.Available -> Triple("Versão ${updateState.release.versionName} disponível (você tem a $current)", "Atualizar", false)
+                        is dev.javaijafoi.linha.data.UpdateState.Downloading -> Triple("Baixando ${updateState.release.versionName}… ${(updateState.progress * 100).toInt()}%", "…", true)
+                        is dev.javaijafoi.linha.data.UpdateState.ReadyToInstall -> Triple("Versão ${updateState.release.versionName} baixada", "Instalar", false)
+                        is dev.javaijafoi.linha.data.UpdateState.Error -> Triple(updateState.message, "Tentar de novo", false)
+                    }
+                    PermissionRow(
+                        title = "Linha",
+                        subtitle = sub,
+                        button = btn,
+                        pal = pal,
+                        active = busy,
+                        onClick = actions.onUpdateApp
                     )
                 }
             }

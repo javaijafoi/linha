@@ -4,10 +4,11 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+    <!-- Atualização pelo próprio app (baixa o APK do GitHub Releases e abre o instalador). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
-    <!-- Na versão leve não há QUERY_ALL_PACKAGES: isto basta para listar os apps com ícone. -->
+    <!-- Sem QUERY_ALL_PACKAGES: isto basta para listar os apps com ícone. -->
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
@@ -50,17 +51,15 @@
             </intent-filter>
         </service>
 
-        <service
-            android:name=".data.LockService"
-            android:exported="true"
-            android:label="@string/lock_service_label"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
             <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/lock_service" />
-        </service>
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 </manifest>

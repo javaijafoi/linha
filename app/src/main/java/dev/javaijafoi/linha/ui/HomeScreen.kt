@@ -1,0 +1,944 @@
+package dev.javaijafoi.linha.ui
+
+import android.app.PendingIntent
+import android.content.Intent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.javaijafoi.linha.data.AlarmInfo
+import dev.javaijafoi.linha.data.AppEntry
+import dev.javaijafoi.linha.data.CalEvent
+import dev.javaijafoi.linha.data.ClockPos
+import dev.javaijafoi.linha.data.ClockSize
+import dev.javaijafoi.linha.data.FavMode
+import dev.javaijafoi.linha.data.LauncherSettings
+import dev.javaijafoi.linha.data.NotifAction
+import dev.javaijafoi.linha.data.NotifItem
+import dev.javaijafoi.linha.data.SearchBarMode
+import dev.javaijafoi.linha.data.TlStyle
+import dev.javaijafoi.linha.data.Weather
+import dev.javaijafoi.linha.data.WeatherMode
+
+data class HomeData(
+    val nowMs: Long,
+    val notifs: List<NotifItem>,
+    val events: List<CalEvent>,
+    val weather: Weather?,
+    val alarm: AlarmInfo?,
+    val favoriteApps: List<AppEntry>,
+    val hasNotifAccess: Boolean,
+    val hasCalendarPerm: Boolean
+)
+
+data class HomeActions(
+    val onOpenDrawer: () -> Unit,
+    val onSwipeLeftPanel: () -> Unit,
+    val onOpenSettings: () -> Unit,
+    val onOpenClock: () -> Unit,
+    val onOpenCalendar: () -> Unit,
+    val onDoubleTapLock: () -> Unit,
+    val onDismissNotif: (NotifItem) -> Unit,
+    val onReplyNotif: (NotifItem, NotifAction, String) -> Unit,
+    val onMuteApp: (String) -> Unit,
+    val onLaunchApp: (AppEntry) -> Unit,
+    val onOpenNotifPermission: () -> Unit,
+    val onOpenCalendarPermission: () -> Unit
+)
+
+@Composable
+fun HomeScreen(
+    settings: LauncherSettings,
+    data: HomeData,
+    actions: HomeActions
+) {
+    val pal = paletteFor(settings)
+    val context = LocalContext.current
+    val timeline = remember(data.nowMs, settings, data.notifs, data.events, data.weather, data.alarm) {
+        buildTimeline(
+            nowMs = data.nowMs,
+            settings = settings,
+            notifs = data.notifs,
+            events = data.events,
+            weather = data.weather,
+            alarm = data.alarm
+        )
+    }
+    var expandedNotifId by remember { mutableStateOf<String?>(null) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(pal.backgroundBrush)
+            .pointerInput(settings.doubleTapLock) {
+                detectTapGestures(
+                    onDoubleTap = {
+                        if (settings.doubleTapLock) actions.onDoubleTapLock()
+                    },
+                    onLongPress = {
+                        actions.onOpenSettings()
+                    }
+                )
+            }
+            .pointerInput(settings.leftPanel) {
+                var dx = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { dx = 0f },
+                    onHorizontalDrag = { _, dragAmount -> dx += dragAmount },
+                    onDragEnd = {
+                        if (dx > 120f) actions.onSwipeLeftPanel()
+                    }
+                )
+            }
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 14.dp)
+    ) {
+        // Header (Clock + Date/Weather + discreet Settings trigger)
+        HomeHeader(
+            settings = settings,
+            nowMs = data.nowMs,
+            weather = data.weather,
+            pal = pal,
+            onOpenClock = actions.onOpenClock,
+            onOpenCalendar = actions.onOpenCalendar,
+            onOpenSettings = actions.onOpenSettings
+        )
+
+        // Hourly weather strip
+        if (settings.weatherMode == WeatherMode.FAIXA && data.weather != null && data.weather.hours.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                data.weather.hours.forEach { hr ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = hr.hourLabel,
+                            color = pal.muted,
+                            fontFamily = pal.timeFont,
+                            fontSize = 11.sp
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "${hr.tempC}°",
+                            color = if (hr.isRain) pal.rain else pal.ink,
+                            fontFamily = pal.primaryFont,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+        }
+
+        // Urgent alarm banner (next 60 minutes)
+        val alarm = data.alarm
+        if (alarm != null && alarm.triggerMs - data.nowMs in 1..(60 * 60_000L)) {
+            val minLeft = ((alarm.triggerMs - data.nowMs) / 60_000L).coerceAtLeast(1)
+            Spacer(Modifier.height(12.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(pal.accent.copy(alpha = 0.14f))
+                    .border(1.dp, pal.accent.copy(alpha = 0.38f), RoundedCornerShape(14.dp))
+                    .clickable { actions.onOpenClock() }
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Column {
+                    Text(
+                        text = formatHHmm(alarm.triggerMs),
+                        color = pal.accent,
+                        fontFamily = pal.primaryFont,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = "alarme em $minLeft min",
+                        color = pal.muted,
+                        fontSize = 11.5.sp
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .border(1.dp, pal.accent.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Text("Relógio", color = pal.accent, fontSize = 11.5.sp)
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // Timeline list
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            if (!data.hasNotifAccess) {
+                item(key = "perm:notif") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(pal.cardBg)
+                            .border(1.dp, pal.line, RoundedCornerShape(10.dp))
+                            .clickable { actions.onOpenNotifPermission() }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = "Toque aqui para ativar notificações na linha do tempo",
+                            color = pal.muted,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+
+            if (timeline.hiddenPastCount > 0) {
+                item(key = "past:more") {
+                    val plural = if (timeline.hiddenPastCount > 1) "anteriores" else "anterior"
+                    Text(
+                        text = "+${timeline.hiddenPastCount} $plural",
+                        color = pal.dim,
+                        fontFamily = pal.primaryFont,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(vertical = 4.dp)
+                    )
+                }
+            }
+
+            items(timeline.pastEntries, key = { it.id }) { entry ->
+                val expanded = expandedNotifId == entry.id
+                SwipeDismissWrapper(
+                    enabled = entry.notif?.dismissible == true,
+                    onDismiss = {
+                        entry.notifItems.forEach { actions.onDismissNotif(it) }
+                    }
+                ) {
+                    Column {
+                        TimelineEntryRow(
+                            entry = entry,
+                            style = settings.tlStyle,
+                            padDp = settings.density.padDp,
+                            pal = pal,
+                            dimPast = !expanded,
+                            onClick = {
+                                expandedNotifId = if (expanded) null else entry.id
+                            }
+                        )
+                        AnimatedVisibility(visible = expanded && entry.notif != null) {
+                            entry.notif?.let { notif ->
+                                NotifExpandedActions(
+                                    notif = notif,
+                                    allItems = entry.notifItems,
+                                    pal = pal,
+                                    onOpen = {
+                                        try {
+                                            notif.contentIntent?.send()
+                                        } catch (_: PendingIntent.CanceledException) {
+                                        }
+                                        expandedNotifId = null
+                                    },
+                                    onReply = { act, replyText ->
+                                        actions.onReplyNotif(notif, act, replyText)
+                                        expandedNotifId = null
+                                    },
+                                    onMute = {
+                                        actions.onMuteApp(notif.packageName)
+                                        expandedNotifId = null
+                                    },
+                                    onDismiss = {
+                                        entry.notifItems.forEach { actions.onDismissNotif(it) }
+                                        expandedNotifId = null
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // "agora" divider
+            item(key = "now:line") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "agora",
+                        color = pal.accent,
+                        fontFamily = pal.timeFont,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(1.dp)
+                            .background(pal.accent.copy(alpha = 0.45f))
+                    )
+                }
+            }
+
+            if (!data.hasCalendarPerm) {
+                item(key = "perm:cal") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(pal.cardBg)
+                            .border(1.dp, pal.line, RoundedCornerShape(10.dp))
+                            .clickable { actions.onOpenCalendarPermission() }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = "Permitir acesso à agenda para ver seus compromissos",
+                            color = pal.muted,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+
+            if (timeline.todayEntries.isEmpty()) {
+                item(key = "today:empty") {
+                    Text(
+                        text = "Nada mais hoje.",
+                        color = pal.dim,
+                        fontFamily = pal.primaryFont,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(vertical = 6.dp)
+                    )
+                }
+            } else {
+                items(timeline.todayEntries, key = { it.id }) { entry ->
+                    TimelineEntryRow(
+                        entry = entry,
+                        style = settings.tlStyle,
+                        padDp = settings.density.padDp,
+                        pal = pal,
+                        dimPast = false,
+                        onClick = {
+                            when (entry.kind) {
+                                Kind.EVENT -> actions.onOpenCalendar()
+                                Kind.ALARM -> actions.onOpenClock()
+                                else -> {}
+                            }
+                        }
+                    )
+                }
+            }
+
+            if (timeline.tomorrowEntries.isNotEmpty() || timeline.showTomorrowFull) {
+                item(key = "tomorrow:hdr") {
+                    Text(
+                        text = timeline.tomorrowLabel,
+                        color = pal.dim,
+                        fontFamily = pal.timeFont,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
+                    )
+                }
+                if (timeline.tomorrowEntries.isEmpty()) {
+                    item(key = "tomorrow:empty") {
+                        Text(
+                            text = "Dia livre amanhã.",
+                            color = pal.dim,
+                            fontSize = 12.5.sp,
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        )
+                    }
+                } else {
+                    items(timeline.tomorrowEntries, key = { it.id }) { entry ->
+                        TimelineEntryRow(
+                            entry = entry,
+                            style = settings.tlStyle,
+                            padDp = settings.density.padDp,
+                            pal = pal,
+                            dimPast = false,
+                            onClick = {
+                                when (entry.kind) {
+                                    Kind.EVENT -> actions.onOpenCalendar()
+                                    Kind.ALARM -> actions.onOpenClock()
+                                    else -> {}
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Optional footer favorites (default is NENHUM)
+        if (settings.favMode != FavMode.NENHUM && data.favoriteApps.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            when (settings.favMode) {
+                FavMode.NOMES -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp, horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        data.favoriteApps.take(3).forEach { app ->
+                            Text(
+                                text = app.label,
+                                color = pal.ink,
+                                fontFamily = pal.primaryFont,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { actions.onLaunchApp(app) }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+                FavMode.ICONES -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp, horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceAround
+                    ) {
+                        data.favoriteApps.take(4).forEach { app ->
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .clickable { actions.onLaunchApp(app) }
+                            ) {
+                                val bmp = app.icon
+                                if (bmp != null) {
+                                    Image(bitmap = bmp, contentDescription = app.label, modifier = Modifier.size(30.dp).clip(CircleShape))
+                                } else {
+                                    Text(app.label.take(1), color = pal.ink, fontSize = 15.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+                FavMode.NENHUM -> {}
+            }
+        }
+
+        // Footer Search / Drawer trigger
+        Spacer(Modifier.height(6.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .pointerInput(Unit) {
+                    var dy = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { dy = 0f },
+                        onVerticalDrag = { _, dragAmount -> dy += dragAmount },
+                        onDragEnd = {
+                            if (dy < -40f) actions.onOpenDrawer()
+                        }
+                    )
+                }
+        ) {
+            if (settings.searchBarMode == SearchBarMode.BARRA) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .border(1.dp, pal.line, RoundedCornerShape(16.dp))
+                        .clickable { actions.onOpenDrawer() }
+                        .padding(horizontal = 14.dp, vertical = 11.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Search, contentDescription = null, tint = pal.muted, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Buscar app ou abrir gaveta",
+                            color = pal.muted,
+                            fontFamily = pal.primaryFont,
+                            fontSize = 13.sp
+                        )
+                    }
+                    Icon(Icons.Rounded.Apps, contentDescription = "Gaveta", tint = pal.dim, modifier = Modifier.size(16.dp))
+                }
+            } else {
+                Text(
+                    text = "deslize para cima para buscar · segure para ajustes",
+                    color = pal.dim,
+                    fontSize = 11.5.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { actions.onOpenDrawer() }
+                        .padding(vertical = 8.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeHeader(
+    settings: LauncherSettings,
+    nowMs: Long,
+    weather: Weather?,
+    pal: Pal,
+    onOpenClock: () -> Unit,
+    onOpenCalendar: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    val timeStr = formatHHmm(nowMs)
+    val dateStr = formatShortDate(nowMs)
+    val showWeatherInHeader = settings.weatherMode != WeatherMode.AVISOS && weather != null
+    val rightText = buildAnnotatedString {
+        append(dateStr)
+        if (showWeatherInHeader && weather != null) {
+            append("\n")
+            withStyle(SpanStyle(color = pal.ink, fontWeight = FontWeight.Medium)) {
+                append("${weather.tempC}° ")
+            }
+            append(weather.desc)
+        }
+    }
+    val clockWeight = when {
+        settings.clockSize == ClockSize.G -> FontWeight.Light
+        pal.useLightSerifHeading -> FontWeight.Normal
+        else -> FontWeight.Medium
+    }
+
+    val isStacked = settings.clockPos == ClockPos.CENTRO || settings.clockSize == ClockSize.G
+
+    if (isStacked) {
+        val hAlign = if (settings.clockPos == ClockPos.CENTRO) Alignment.CenterHorizontally else Alignment.Start
+        val txtAlign = if (settings.clockPos == ClockPos.CENTRO) TextAlign.Center else TextAlign.Start
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                horizontalAlignment = hAlign,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = timeStr,
+                    color = pal.ink,
+                    fontFamily = pal.primaryFont,
+                    fontSize = settings.clockSize.sp.sp,
+                    fontWeight = clockWeight,
+                    letterSpacing = if (settings.clockSize == ClockSize.G) (-2).sp else (-0.5).sp,
+                    modifier = Modifier.clickable { onOpenClock() }
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = rightText,
+                    color = pal.muted,
+                    fontFamily = pal.primaryFont,
+                    fontSize = 12.5.sp,
+                    lineHeight = 17.sp,
+                    textAlign = txtAlign,
+                    modifier = Modifier.clickable { onOpenCalendar() }
+                )
+            }
+            Icon(
+                imageVector = Icons.Rounded.Settings,
+                contentDescription = "Ajustes",
+                tint = pal.dim.copy(alpha = 0.7f),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(20.dp)
+                    .clickable { onOpenSettings() }
+            )
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top
+        ) {
+            Text(
+                text = timeStr,
+                color = pal.ink,
+                fontFamily = pal.primaryFont,
+                fontSize = settings.clockSize.sp.sp,
+                fontWeight = clockWeight,
+                letterSpacing = (-0.5).sp,
+                modifier = Modifier.clickable { onOpenClock() }
+            )
+            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = rightText,
+                    color = pal.muted,
+                    fontFamily = pal.primaryFont,
+                    fontSize = 12.5.sp,
+                    lineHeight = 17.sp,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.clickable { onOpenCalendar() }
+                )
+                Icon(
+                    imageVector = Icons.Rounded.Settings,
+                    contentDescription = "Ajustes",
+                    tint = pal.dim.copy(alpha = 0.7f),
+                    modifier = Modifier
+                        .padding(top = 2.dp)
+                        .size(18.dp)
+                        .clickable { onOpenSettings() }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SwipeDismissWrapper(
+    enabled: Boolean,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    var dx by remember { mutableFloatStateOf(0f) }
+    Box(
+        modifier = if (enabled) {
+            Modifier.pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { dx = 0f },
+                    onHorizontalDrag = { _, dragAmount -> dx += dragAmount },
+                    onDragEnd = {
+                        if (dx < -110f) onDismiss()
+                        dx = 0f
+                    },
+                    onDragCancel = { dx = 0f }
+                )
+            }
+        } else {
+            Modifier
+        }
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun TimelineEntryRow(
+    entry: Entry,
+    style: TlStyle,
+    padDp: Int,
+    pal: Pal,
+    dimPast: Boolean,
+    onClick: () -> Unit
+) {
+    val rowAlpha = if (dimPast) 0.58f else 1f
+    val titleColor = if (entry.kind == Kind.WEATHER) pal.rain else pal.ink
+
+    when (style) {
+        TlStyle.LINHA -> {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min)
+                    .alpha(rowAlpha)
+                    .clickable { onClick() }
+            ) {
+                // Rail + dot
+                Box(
+                    modifier = Modifier
+                        .width(16.dp)
+                        .fillMaxHeight(),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .fillMaxHeight()
+                            .background(pal.line)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .padding(top = (padDp + 4).dp)
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(if (entry.isNow) pal.accent else pal.bgTop)
+                            .border(
+                                width = 1.5.dp,
+                                color = if (entry.isNow) pal.accent else pal.dim,
+                                shape = CircleShape
+                            )
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
+                Column(modifier = Modifier.weight(1f).padding(vertical = padDp.dp)) {
+                    Text(
+                        text = entry.timeLabel,
+                        color = if (entry.isNow) pal.accent else pal.muted,
+                        fontFamily = pal.timeFont,
+                        fontSize = 11.sp
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    EntryTitleRow(entry, titleColor, pal)
+                    if (entry.subtitle.isNotBlank()) {
+                        Text(
+                            text = entry.subtitle,
+                            color = pal.muted,
+                            fontFamily = pal.primaryFont,
+                            fontSize = 12.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        TlStyle.LIMPO -> {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alpha(rowAlpha)
+                    .clickable { onClick() }
+                    .padding(vertical = padDp.dp)
+            ) {
+                Text(
+                    text = entry.timeLabel,
+                    color = if (entry.isNow) pal.accent else pal.muted,
+                    fontFamily = pal.timeFont,
+                    fontSize = 11.5.sp,
+                    modifier = Modifier.width(50.dp).padding(top = 2.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    EntryTitleRow(entry, titleColor, pal)
+                    if (entry.subtitle.isNotBlank()) {
+                        Text(
+                            text = entry.subtitle,
+                            color = pal.muted,
+                            fontFamily = pal.primaryFont,
+                            fontSize = 12.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        TlStyle.CARTOES -> {
+            val borderCol = if (entry.isNow) pal.accent.copy(alpha = 0.65f) else Color.Transparent
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 3.dp)
+                    .alpha(rowAlpha)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(pal.cardBg)
+                    .border(1.dp, borderCol, RoundedCornerShape(12.dp))
+                    .clickable { onClick() }
+                    .padding(horizontal = 12.dp, vertical = (padDp + 2).dp)
+            ) {
+                Text(
+                    text = entry.timeLabel,
+                    color = if (entry.isNow) pal.accent else pal.muted,
+                    fontFamily = pal.timeFont,
+                    fontSize = 11.sp
+                )
+                Spacer(Modifier.height(2.dp))
+                EntryTitleRow(entry, titleColor, pal)
+                if (entry.subtitle.isNotBlank()) {
+                    Text(
+                        text = entry.subtitle,
+                        color = pal.muted,
+                        fontFamily = pal.primaryFont,
+                        fontSize = 12.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EntryTitleRow(entry: Entry, titleColor: Color, pal: Pal) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = entry.title,
+            color = titleColor,
+            fontFamily = pal.primaryFont,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Normal,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
+        )
+        if (entry.count > 1) {
+            Spacer(Modifier.width(6.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0xFF252525))
+                    .padding(horizontal = 5.dp, vertical = 1.dp)
+            ) {
+                Text("${entry.count}", color = pal.ink, fontSize = 10.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotifExpandedActions(
+    notif: NotifItem,
+    allItems: List<NotifItem>,
+    pal: Pal,
+    onOpen: () -> Unit,
+    onReply: (NotifAction, String) -> Unit,
+    onMute: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val replyAction = notif.actions.firstOrNull { it.remoteInput != null }
+    var replyText by remember { mutableStateOf("") }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 22.dp, bottom = 8.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(pal.cardBg)
+            .border(1.dp, pal.line, RoundedCornerShape(12.dp))
+            .padding(10.dp)
+    ) {
+        if (allItems.size > 1) {
+            allItems.takeLast(4).forEach { sub ->
+                Text(
+                    text = "• ${sub.text}",
+                    color = pal.muted,
+                    fontSize = 12.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        if (replyAction != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(1.dp, pal.line, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    if (replyText.isEmpty()) {
+                        Text("Responder...", color = pal.dim, fontSize = 13.sp)
+                    }
+                    BasicTextField(
+                        value = replyText,
+                        onValueChange = { replyText = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = pal.ink, fontSize = 13.sp, fontFamily = pal.primaryFont),
+                        cursorBrush = SolidColor(pal.accent),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (replyText.isNotBlank()) {
+                    Icon(
+                        imageVector = Icons.Rounded.Send,
+                        contentDescription = "Enviar",
+                        tint = pal.accent,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clickable { onReply(replyAction, replyText.trim()) }
+                    )
+                }
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (notif.contentIntent != null) {
+                ActionPill("Abrir", pal.ink, pal, onOpen)
+            }
+            ActionPill("Silenciar", pal.muted, pal, onMute)
+            if (notif.dismissible) {
+                ActionPill("Dispensar", pal.muted, pal, onDismiss)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActionPill(label: String, textColor: Color, pal: Pal, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .border(1.dp, pal.line, RoundedCornerShape(8.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 10.dp, vertical = 5.dp)
+    ) {
+        Text(label, color = textColor, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    }
+}

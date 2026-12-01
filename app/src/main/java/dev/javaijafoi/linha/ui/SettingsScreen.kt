@@ -1,0 +1,553 @@
+package dev.javaijafoi.linha.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.javaijafoi.linha.data.ALL_NEWS_SOURCES
+import dev.javaijafoi.linha.data.Accent
+import dev.javaijafoi.linha.data.AppEntry
+import dev.javaijafoi.linha.data.Bg
+import dev.javaijafoi.linha.data.CalendarAccount
+import dev.javaijafoi.linha.data.ClockPos
+import dev.javaijafoi.linha.data.ClockSize
+import dev.javaijafoi.linha.data.Density
+import dev.javaijafoi.linha.data.DrawerFormat
+import dev.javaijafoi.linha.data.DrawerTab
+import dev.javaijafoi.linha.data.FavMode
+import dev.javaijafoi.linha.data.FontChoice
+import dev.javaijafoi.linha.data.LauncherSettings
+import dev.javaijafoi.linha.data.LeftPanel
+import dev.javaijafoi.linha.data.SearchBarMode
+import dev.javaijafoi.linha.data.TimeFont
+import dev.javaijafoi.linha.data.TlStyle
+import dev.javaijafoi.linha.data.TomorrowMode
+import dev.javaijafoi.linha.data.WeatherMode
+
+data class SettingsActions(
+    val onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
+    val onResetVisual: () -> Unit,
+    val onOpenWizard: () -> Unit,
+    val onOpenNotifSettings: () -> Unit,
+    val onOpenAppDetails: () -> Unit,
+    val onRequestCalendarPerm: () -> Unit,
+    val onRequestLocationPerm: () -> Unit,
+    val onOpenAccessibilitySettings: () -> Unit,
+    val onOpenHomeSettings: () -> Unit,
+    val onBack: () -> Unit
+)
+
+@Composable
+fun SettingsScreen(
+    settings: LauncherSettings,
+    apps: List<AppEntry>,
+    calendars: List<CalendarAccount>,
+    hasNotifAccess: Boolean,
+    hasCalendarPerm: Boolean,
+    hasLocationPerm: Boolean,
+    hasLockAccess: Boolean,
+    actions: SettingsActions
+) {
+    val pal = paletteFor(settings)
+    val bgUi = Color(0xFF121214)
+    val cardUi = Color(0xFF1B1B1F)
+    val lineUi = Color(0xFF2E2E34)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(bgUi)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        // Top Bar
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { actions.onBack() }
+                    .padding(4.dp)
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Voltar", tint = pal.ink)
+                Spacer(Modifier.width(8.dp))
+                Text("Ajustes do Linha", color = pal.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Text(
+                text = "Assistente",
+                color = pal.accent,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { actions.onOpenWizard() }
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            )
+        }
+
+        // Live preview card
+        LivePreviewCard(settings = settings, pal = pal, modifier = Modifier.padding(horizontal = 16.dp))
+
+        Spacer(Modifier.height(10.dp))
+
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                SettingGroup("Cores", cardUi, lineUi, pal) {
+                    OptionRow("Cor de destaque", Accent.entries, settings.accent, pal, dotHex = { Color(it.hex) }, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(accent = v) }
+                    }
+                    OptionRow("Fundo", Bg.entries, settings.bg, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(bg = v) }
+                    }
+                }
+            }
+
+            item {
+                SettingGroup("Letras", cardUi, lineUi, pal) {
+                    OptionRow("Fonte", FontChoice.entries, settings.font, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(font = v) }
+                    }
+                    OptionRow("Horários da lista", TimeFont.entries, settings.timeFont, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(timeFont = v) }
+                    }
+                }
+            }
+
+            item {
+                SettingGroup("Relógio", cardUi, lineUi, pal) {
+                    OptionRow("Tamanho", ClockSize.entries, settings.clockSize, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(clockSize = v) }
+                    }
+                    OptionRow("Posição", ClockPos.entries, settings.clockPos, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(clockPos = v) }
+                    }
+                }
+            }
+
+            item {
+                SettingGroup("Clima", cardUi, lineUi, pal) {
+                    OptionRow("Como aparece", WeatherMode.entries, settings.weatherMode, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(weatherMode = v) }
+                    }
+                }
+            }
+
+            item {
+                SettingGroup("Linha do tempo", cardUi, lineUi, pal) {
+                    OptionRow("Estilo", TlStyle.entries, settings.tlStyle, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(tlStyle = v) }
+                    }
+                    OptionRow("Espaçamento", Density.entries, settings.density, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(density = v) }
+                    }
+                    OptionRow("Notificações anteriores", listOf(1, 3, 6), settings.pastHours, pal, label = { "${it}h" }) { v ->
+                        actions.onUpdate { it.copy(pastHours = v) }
+                    }
+                    OptionRow("Agrupar notificações", listOf(true, false), settings.groupNotifs, pal, label = { if (it) "Por pessoa/app" else "Uma por uma" }) { v ->
+                        actions.onUpdate { it.copy(groupNotifs = v) }
+                    }
+                    OptionRow("Mostrar amanhã", TomorrowMode.entries, settings.tomorrowMode, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(tomorrowMode = v) }
+                    }
+                }
+            }
+
+            item {
+                SettingGroup("Rodapé da home", cardUi, lineUi, pal) {
+                    OptionRow("Apps favoritos no rodapé", FavMode.entries, settings.favMode, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(favMode = v) }
+                    }
+                    OptionRow("Busca", SearchBarMode.entries, settings.searchBarMode, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(searchBarMode = v) }
+                    }
+                }
+            }
+
+            item {
+                SettingGroup("Gaveta de apps", cardUi, lineUi, pal) {
+                    OptionRow("Formato", DrawerFormat.entries, settings.drawerFormat, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(drawerFormat = v) }
+                    }
+                    OptionRow("Aba que abre primeiro", DrawerTab.entries, settings.defaultDrawerTab, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(defaultDrawerTab = v) }
+                    }
+                    OptionRow("Ao abrir", listOf(true, false), settings.openKeyboardOnDrawer, pal, label = { if (it) "Teclado aberto" else "Sem teclado" }) { v ->
+                        actions.onUpdate { it.copy(openKeyboardOnDrawer = v) }
+                    }
+                }
+            }
+
+            item {
+                SettingGroup("Tela da esquerda", cardUi, lineUi, pal) {
+                    OptionRow("Deslizar para a direita", LeftPanel.entries, settings.leftPanel, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(leftPanel = v) }
+                    }
+                    if (settings.leftPanel == LeftPanel.NOTICIAS) {
+                        Text("Fontes de notícias", color = pal.muted, fontSize = 12.5.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            ALL_NEWS_SOURCES.forEach { src ->
+                                val on = src.id in settings.enabledNewsSources
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (on) pal.ink else Color.Transparent)
+                                        .border(1.dp, if (on) pal.ink else lineUi, RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            actions.onUpdate { cur ->
+                                                val next = if (on) cur.enabledNewsSources - src.id else cur.enabledNewsSources + src.id
+                                                cur.copy(enabledNewsSources = next)
+                                            }
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Text(src.name, color = if (on) Color.Black else pal.ink, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                SettingGroup("Agendas exibidas", cardUi, lineUi, pal) {
+                    if (!hasCalendarPerm) {
+                        PermissionRow("Permissão de agenda", "Necessária para listar agendas", "Permitir", pal, false, actions.onRequestCalendarPerm)
+                    } else if (calendars.isEmpty()) {
+                        Text("Nenhuma agenda encontrada no aparelho.", color = pal.muted, fontSize = 13.sp)
+                    } else {
+                        calendars.forEach { cal ->
+                            val selected = if (settings.calendarFilterConfigured) {
+                                cal.id in settings.selectedCalendarIds
+                            } else {
+                                cal.visible
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        actions.onUpdate { cur ->
+                                            val base = if (cur.calendarFilterConfigured) {
+                                                cur.selectedCalendarIds
+                                            } else {
+                                                calendars.filter { it.visible }.map { it.id }.toSet()
+                                            }
+                                            val next = if (cal.id in base) base - cal.id else base + cal.id
+                                            cur.copy(selectedCalendarIds = next, calendarFilterConfigured = true)
+                                        }
+                                    }
+                                    .padding(vertical = 6.dp)
+                            ) {
+                                Box(Modifier.size(10.dp).clip(CircleShape).background(Color(cal.color)))
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(cal.displayName, color = pal.ink, fontSize = 13.5.sp)
+                                    if (cal.accountName.isNotBlank()) {
+                                        Text(cal.accountName, color = pal.muted, fontSize = 11.5.sp)
+                                    }
+                                }
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(if (selected) pal.accent else Color.Transparent)
+                                        .border(1.dp, if (selected) pal.accent else lineUi, RoundedCornerShape(5.dp))
+                                ) {
+                                    if (selected) {
+                                        Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.Black, modifier = Modifier.size(14.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                SettingGroup("Permissões e HyperOS", cardUi, lineUi, pal) {
+                    PermissionRow(
+                        title = "Acesso às notificações",
+                        subtitle = if (hasNotifAccess) "Ativo" else "No Poco: Info do App > ⋮ > Permitir configurações restritas",
+                        button = if (hasNotifAccess) "Ativo" else "Ativar",
+                        pal = pal,
+                        active = hasNotifAccess,
+                        onClick = actions.onOpenNotifSettings
+                    )
+                    if (!hasNotifAccess) {
+                        PermissionRow(
+                            title = "Configurações restritas (Poco/HyperOS)",
+                            subtitle = "Toque no ⋮ no canto superior direito da tela seguinte",
+                            button = "Info do App",
+                            pal = pal,
+                            active = false,
+                            onClick = actions.onOpenAppDetails
+                        )
+                    }
+                    PermissionRow(
+                        title = "Localização aproximada (clima)",
+                        subtitle = if (hasLocationPerm) "Ativa" else "Opcional (padrão: São Paulo)",
+                        button = if (hasLocationPerm) "Ativa" else "Permitir",
+                        pal = pal,
+                        active = hasLocationPerm,
+                        onClick = actions.onRequestLocationPerm
+                    )
+                    PermissionRow(
+                        title = "Toque duplo para apagar a tela",
+                        subtitle = if (hasLockAccess) "Serviço de acessibilidade ativo" else "Ative nas opções de Acessibilidade",
+                        button = if (hasLockAccess) "Ativo" else "Configurar",
+                        pal = pal,
+                        active = hasLockAccess,
+                        onClick = actions.onOpenAccessibilitySettings
+                    )
+                    PermissionRow(
+                        title = "Launcher padrão",
+                        subtitle = "Define o Linha como tela inicial do sistema",
+                        button = "Escolher",
+                        pal = pal,
+                        active = false,
+                        onClick = actions.onOpenHomeSettings
+                    )
+                }
+            }
+
+            if (settings.mutedNotifPackages.isNotEmpty()) {
+                item {
+                    val labelByPkg = apps.associate { it.packageName to it.label }
+                    SettingGroup("Apps silenciados", cardUi, lineUi, pal) {
+                        settings.mutedNotifPackages.forEach { pkg ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(labelByPkg[pkg] ?: pkg, color = pal.ink, fontSize = 13.5.sp)
+                                Text(
+                                    text = "Reativar",
+                                    color = pal.accent,
+                                    fontSize = 12.5.sp,
+                                    modifier = Modifier
+                                        .clickable {
+                                            actions.onUpdate { it.copy(mutedNotifPackages = it.mutedNotifPackages - pkg) }
+                                        }
+                                        .padding(4.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(1.dp, lineUi, RoundedCornerShape(12.dp))
+                        .clickable { actions.onResetVisual() }
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("Voltar às sugestões visuais", color = pal.muted, fontSize = 13.5.sp)
+                }
+                Spacer(Modifier.height(24.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun LivePreviewCard(
+    settings: LauncherSettings,
+    pal: Pal,
+    modifier: Modifier = Modifier
+) {
+    val lineCol = Color(0xFF2E2E34)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .border(1.dp, lineCol, RoundedCornerShape(16.dp))
+            .background(pal.backgroundBrush)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+    ) {
+        Column {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = if (settings.clockPos == ClockPos.CENTRO) Arrangement.Center else Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "15:52",
+                    color = pal.ink,
+                    fontFamily = pal.primaryFont,
+                    fontSize = (settings.clockSize.sp * 0.6f).sp,
+                    fontWeight = if (settings.clockSize == ClockSize.G) FontWeight.Light else FontWeight.Medium
+                )
+                if (settings.clockPos == ClockPos.ESQUERDA && settings.weatherMode != WeatherMode.AVISOS) {
+                    Text("ter, 1 dez · 27°", color = pal.muted, fontSize = 11.5.sp)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text("15:46  Ana · WhatsApp", color = pal.muted, fontFamily = pal.timeFont, fontSize = 11.sp)
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("agora", color = pal.accent, fontFamily = pal.timeFont, fontSize = 10.5.sp)
+                Spacer(Modifier.width(6.dp))
+                Box(Modifier.weight(1f).height(1.dp).background(pal.accent.copy(alpha = 0.45f)))
+            }
+            Spacer(Modifier.height(4.dp))
+            Text("16:30  Reunião", color = pal.ink, fontFamily = pal.primaryFont, fontSize = 12.5.sp)
+        }
+    }
+}
+
+@Composable
+private fun SettingGroup(
+    title: String,
+    cardBg: Color,
+    borderColor: Color,
+    pal: Pal,
+    content: @Composable () -> Unit
+) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(cardBg)
+            .border(1.dp, borderColor, RoundedCornerShape(14.dp))
+            .padding(14.dp)
+    ) {
+        Text(title, color = pal.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        content()
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun <T> OptionRow(
+    title: String,
+    options: List<T>,
+    selected: T,
+    pal: Pal,
+    dotHex: ((T) -> Color)? = null,
+    label: (T) -> String,
+    onSelect: (T) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(title, color = pal.muted, fontSize = 12.5.sp)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            options.forEach { opt ->
+                val isSelected = opt == selected
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(if (isSelected) pal.ink else Color.Transparent)
+                        .border(1.dp, if (isSelected) pal.ink else Color(0xFF33333A), RoundedCornerShape(9.dp))
+                        .clickable { onSelect(opt) }
+                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                ) {
+                    if (dotHex != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(dotHex(opt))
+                                .border(1.dp, Color.Black.copy(alpha = 0.25f), CircleShape)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text(
+                        text = label(opt),
+                        color = if (isSelected) Color.Black else pal.ink,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PermissionRow(
+    title: String,
+    subtitle: String,
+    button: String,
+    pal: Pal,
+    active: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+            Text(title, color = pal.ink, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+            Text(subtitle, color = pal.muted, fontSize = 11.5.sp)
+        }
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (active) Color(0xFF26262C) else pal.ink)
+                .clickable { onClick() }
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+        ) {
+            Text(
+                text = button,
+                color = if (active) pal.accent else Color.Black,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
+    }
+}

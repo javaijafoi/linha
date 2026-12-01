@@ -1,0 +1,282 @@
+package dev.javaijafoi.linha.data
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+enum class Accent(val key: String, val label: String, val hex: Long) {
+    LARANJA("laranja", "Laranja", 0xFFFF8A3D),
+    LIMAO("limao", "Limão", 0xFFD8FF5C),
+    AZUL("azul", "Azul", 0xFF6CB6FF),
+    ROSA("rosa", "Rosa", 0xFFFF7AB6),
+    BRANCO("branco", "Branco", 0xFFFFFFFF);
+
+    companion object {
+        fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: LARANJA
+    }
+}
+
+enum class Bg(val key: String, val label: String) {
+    PRETO("preto", "Preto puro"),
+    GRAFITE("grafite", "Grafite"),
+    NOITE("noite", "Azul-noite");
+
+    companion object {
+        fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: PRETO
+    }
+}
+
+enum class FontChoice(val key: String, val label: String) {
+    INTER("Inter", "Inter"),
+    GROTESK("Space Grotesk", "Grotesk"),
+    MONO("JetBrains Mono", "Mono"),
+    SERIFA("Newsreader", "Serifa");
+
+    companion object {
+        fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: INTER
+    }
+}
+
+enum class TimeFont(val key: String, val label: String) {
+    MONO("mono", "Monoespaçados"),
+    IGUAL("igual", "Mesma fonte");
+
+    companion object {
+        fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: MONO
+    }
+}
+
+enum class ClockSize(val key: String, val label: String, val sp: Int) {
+    P("P", "Pequeno", 34),
+    M("M", "Médio", 46),
+    G("G", "Grande", 74);
+
+    companion object {
+        fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: M
+    }
+}
+
+enum class ClockPos(val key: String, val label: String) {
+    ESQUERDA("esquerda", "Esquerda"),
+    CENTRO("centro", "Centro");
+
+    companion object {
+        fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: ESQUERDA
+    }
+}
+
+enum class WeatherMode(val key: String, val label: String) {
+    FAIXA("faixa", "Faixa de horas"),
+    LINHA("linha", "Só uma linha"),
+    AVISOS("avisos", "Só avisos na lista");
+
+    companion object {
+        fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: FAIXA
+    }
+}
+
+enum class TlStyle(val key: String, val label: String) {
+    LINHA("linha", "Linha e pontos"),
+    LIMPO("limpo", "Só horários"),
+    CARTOES("cartoes", "Cartões");
+
+    companion object {
+        fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: LINHA
+    }
+}
+
+enum class Density(val key: String, val label: String, val padDp: Int) {
+    COMPACTA("compacta", "Compacto", 4),
+    NORMAL("normal", "Normal", 7),
+    FOLGADA("folgada", "Folgado", 11);
+
+    companion object {
+        fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: NORMAL
+    }
+}
+
+enum class TomorrowMode(val key: String, val label: String) {
+    NOITE("noite", "Só à noite"),
+    SEMPRE("sempre", "Sempre");
+
+    companion object {
+        fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: NOITE
+    }
+}
+
+enum class FavMode(val key: String, val label: String) {
+    NENHUM("nenhum", "Nenhum"),
+    NOMES("nomes", "3 nomes"),
+    ICONES("icones", "4 ícones");
+
+    companion object {
+        fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: NENHUM
+    }
+}
+
+enum class SearchBarMode(val key: String, val label: String) {
+    BARRA("barra", "Barra visível"),
+    GESTO("gesto", "Só gesto");
+
+    companion object {
+        fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: BARRA
+    }
+}
+
+enum class DrawerFormat(val key: String, val label: String) {
+    LISTA("lista", "Lista A-Z"),
+    LISTA_ICONES("listaic", "Lista com ícones"),
+    GRADE("grade", "Grade de ícones");
+
+    companion object {
+        fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: LISTA
+    }
+}
+
+enum class DrawerTab(val key: String, val label: String) {
+    FAV("fav", "Favoritos"),
+    TOP("top", "Mais abertos"),
+    NEW("new", "Recentes"),
+    ALL("all", "Todos");
+
+    companion object {
+        fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: FAV
+    }
+}
+
+enum class LeftPanel(val key: String, val label: String) {
+    DISCOVER("discover", "App do Google (Discover)"),
+    NOTICIAS("noticias", "Nosso painel de notícias"),
+    NADA("nada", "Nada");
+
+    companion object {
+        fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: DISCOVER
+    }
+}
+
+data class LauncherSettings(
+    val accent: Accent = Accent.LARANJA,
+    val bg: Bg = Bg.PRETO,
+    val font: FontChoice = FontChoice.INTER,
+    val timeFont: TimeFont = TimeFont.MONO,
+    val clockSize: ClockSize = ClockSize.M,
+    val clockPos: ClockPos = ClockPos.ESQUERDA,
+    val weatherMode: WeatherMode = WeatherMode.FAIXA,
+    val tlStyle: TlStyle = TlStyle.LINHA,
+    val density: Density = Density.NORMAL,
+    val pastHours: Int = 3,
+    val groupNotifs: Boolean = true,
+    val tomorrowMode: TomorrowMode = TomorrowMode.NOITE,
+    val favMode: FavMode = FavMode.NENHUM,
+    val searchBarMode: SearchBarMode = SearchBarMode.BARRA,
+    val drawerFormat: DrawerFormat = DrawerFormat.LISTA,
+    val defaultDrawerTab: DrawerTab = DrawerTab.FAV,
+    val openKeyboardOnDrawer: Boolean = false,
+    val leftPanel: LeftPanel = LeftPanel.DISCOVER,
+    val doubleTapLock: Boolean = true,
+    val wizardDone: Boolean = false,
+    val favoritePackages: List<String> = emptyList(),
+    val selectedCalendarIds: Set<Long> = emptySet(),
+    val calendarFilterConfigured: Boolean = false,
+    val mutedNotifPackages: Set<String> = emptySet(),
+    val enabledNewsSources: Set<String> = DEFAULT_NEWS_SOURCES
+) {
+    companion object {
+        val DEFAULT_NEWS_SOURCES = setOf("g1", "tecnoblog", "folha")
+    }
+}
+
+class SettingsStore(context: Context) {
+    private val prefs = context.getSharedPreferences("linha_settings", Context.MODE_PRIVATE)
+    private val _state = MutableStateFlow(load())
+    val state: StateFlow<LauncherSettings> = _state.asStateFlow()
+
+    private fun load(): LauncherSettings {
+        val favRaw = prefs.getString("favorite_packages", "") ?: ""
+        val favs = favRaw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        val calIds = (prefs.getStringSet("selected_calendar_ids", emptySet()) ?: emptySet())
+            .mapNotNull { it.toLongOrNull() }
+            .toSet()
+        val muted = prefs.getStringSet("muted_notif_packages", emptySet()) ?: emptySet()
+        val news = prefs.getStringSet("enabled_news_sources", LauncherSettings.DEFAULT_NEWS_SOURCES)
+            ?: LauncherSettings.DEFAULT_NEWS_SOURCES
+
+        return LauncherSettings(
+            accent = Accent.fromKey(prefs.getString("accent", null)),
+            bg = Bg.fromKey(prefs.getString("bg", null)),
+            font = FontChoice.fromKey(prefs.getString("font", null)),
+            timeFont = TimeFont.fromKey(prefs.getString("time_font", null)),
+            clockSize = ClockSize.fromKey(prefs.getString("clock_size", null)),
+            clockPos = ClockPos.fromKey(prefs.getString("clock_pos", null)),
+            weatherMode = WeatherMode.fromKey(prefs.getString("weather_mode", null)),
+            tlStyle = TlStyle.fromKey(prefs.getString("tl_style", null)),
+            density = Density.fromKey(prefs.getString("density", null)),
+            pastHours = prefs.getInt("past_hours", 3).coerceIn(1, 12),
+            groupNotifs = prefs.getBoolean("group_notifs", true),
+            tomorrowMode = TomorrowMode.fromKey(prefs.getString("tomorrow_mode", null)),
+            favMode = FavMode.fromKey(prefs.getString("fav_mode", null)),
+            searchBarMode = SearchBarMode.fromKey(prefs.getString("search_bar_mode", null)),
+            drawerFormat = DrawerFormat.fromKey(prefs.getString("drawer_format", null)),
+            defaultDrawerTab = DrawerTab.fromKey(prefs.getString("default_drawer_tab", null)),
+            openKeyboardOnDrawer = prefs.getBoolean("open_keyboard_drawer", false),
+            leftPanel = LeftPanel.fromKey(prefs.getString("left_panel", null)),
+            doubleTapLock = prefs.getBoolean("double_tap_lock", true),
+            wizardDone = prefs.getBoolean("wizard_done", false),
+            favoritePackages = favs,
+            selectedCalendarIds = calIds,
+            calendarFilterConfigured = prefs.getBoolean("calendar_filter_configured", false),
+            mutedNotifPackages = muted.toSet(),
+            enabledNewsSources = news.toSet()
+        )
+    }
+
+    fun update(transform: (LauncherSettings) -> LauncherSettings) {
+        val next = transform(_state.value)
+        _state.value = next
+        save(next)
+    }
+
+    fun resetVisualDefaults() {
+        update { cur ->
+            LauncherSettings(
+                wizardDone = cur.wizardDone,
+                favoritePackages = cur.favoritePackages,
+                selectedCalendarIds = cur.selectedCalendarIds,
+                calendarFilterConfigured = cur.calendarFilterConfigured,
+                mutedNotifPackages = cur.mutedNotifPackages,
+                enabledNewsSources = cur.enabledNewsSources
+            )
+        }
+    }
+
+    private fun save(s: LauncherSettings) {
+        prefs.edit()
+            .putString("accent", s.accent.key)
+            .putString("bg", s.bg.key)
+            .putString("font", s.font.key)
+            .putString("time_font", s.timeFont.key)
+            .putString("clock_size", s.clockSize.key)
+            .putString("clock_pos", s.clockPos.key)
+            .putString("weather_mode", s.weatherMode.key)
+            .putString("tl_style", s.tlStyle.key)
+            .putString("density", s.density.key)
+            .putInt("past_hours", s.pastHours)
+            .putBoolean("group_notifs", s.groupNotifs)
+            .putString("tomorrow_mode", s.tomorrowMode.key)
+            .putString("fav_mode", s.favMode.key)
+            .putString("search_bar_mode", s.searchBarMode.key)
+            .putString("drawer_format", s.drawerFormat.key)
+            .putString("default_drawer_tab", s.defaultDrawerTab.key)
+            .putBoolean("open_keyboard_drawer", s.openKeyboardOnDrawer)
+            .putString("left_panel", s.leftPanel.key)
+            .putBoolean("double_tap_lock", s.doubleTapLock)
+            .putBoolean("wizard_done", s.wizardDone)
+            .putString("favorite_packages", s.favoritePackages.joinToString(","))
+            .putStringSet("selected_calendar_ids", s.selectedCalendarIds.map { it.toString() }.toSet())
+            .putBoolean("calendar_filter_configured", s.calendarFilterConfigured)
+            .putStringSet("muted_notif_packages", s.mutedNotifPackages)
+            .putStringSet("enabled_news_sources", s.enabledNewsSources)
+            .apply()
+    }
+}

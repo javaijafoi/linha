@@ -1,0 +1,32 @@
+# Linha — launcher Android em linha do tempo
+
+Launcher minimalista para o Poco X6 (HyperOS, Android 15/16). Kotlin + Jetpack Compose, `minSdk 29`, `targetSdk 35`.
+
+## O que tem (v0.2.0)
+- **Assistente de configuração inicial (Wizard)**: escolha cores/fundo, marque seus **apps favoritos**, selecione exatamente **quais agendas** exibir e siga o atalho para liberar notificações no HyperOS.
+- **Home em linha do tempo**: notificações anteriores acima do `agora`, depois eventos da agenda selecionada, avisos de clima e o próximo alarme. Amanhã aparece à noite (ou sempre, se escolhido).
+- **Clima via Open-Meteo** (sem conta), com localização aproximada ou São Paulo como padrão.
+- **Notificações**: tocar expande (responder, abrir, silenciar app, dispensar), deslizar para a esquerda dispensa.
+- **Gaveta (deslizar para cima ou tocar na busca)** com abas **Favoritos**, **Mais abertos**, **Recentes** e **Todos** (A-Z com índice lateral), sem favoritos duplicados no topo; busca com Enter abrindo o primeiro resultado.
+- **Deslizar para a direita**: abre o app do Google (Discover), um painel próprio de notícias por RSS, ou nada.
+- **Toque duplo** apaga a tela (serviço de acessibilidade opcional), **segurar** na home (ou tocar no ícone discreto de engrenagem) abre os Ajustes.
+- **Ajustes** com prévia ao vivo, todas as opções do configurador e seletor de agendas.
+
+## Compilar
+Precisa do Android SDK (platform 35, build-tools 35) e acesso a `dl.google.com` / `maven.google.com`.
+
+```bash
+echo "sdk.dir=$ANDROID_HOME" > local.properties
+./gradlew testDebugUnitTest assembleRelease
+# APK: app/build/outputs/apk/release/app-release.apk (assinado com a chave de debug)
+```
+
+## Estrutura
+- `data/Settings.kt` — todas as opções e persistência
+- `data/Apps.kt` — lista de apps, contagem de aberturas, busca
+- `data/Sources.kt` — agendas (`CalendarContract`), alarme, clima (Open-Meteo), notícias (RSS)
+- `data/Notifs.kt` — leitura de notificações (`NotificationListenerService`), serviço de bloqueio (`AccessibilityService`)
+- `ui/Timeline.kt` — regras da linha do tempo
+- `ui/WizardScreen.kt` — assistente de configuração inicial
+- `ui/HomeScreen.kt`, `ui/DrawerScreen.kt`, `ui/NewsScreen.kt`, `ui/SettingsScreen.kt`
+- `Configurador da home.html` — protótipo interativo web usado como referência visual

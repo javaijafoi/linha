@@ -1,0 +1,313 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Configurador da home</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Inter+Tight:wght@500;600&family=Space+Grotesk:wght@300;400;500&family=JetBrains+Mono:wght@300;400;500&family=Newsreader:opsz,wght@6..72,300;6..72,400;6..72,500&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday, product tool
+   IDEA a launcher's own settings screen, but with the live home beside it
+   PICTURE the phone preview, live, sticky on the left; it scrolls like the real home
+   COLOUR warm grey page / near-black; phone follows the chosen accent and ground
+   TYPE Inter Tight titles, Inter text; phone uses the chosen face
+   LAYOUT laptop: phone left (sticky), control groups in two columns right; phone: phone on top, controls below */
+:root{color-scheme:light dark;--bg:light-dark(#e9e7e3,#121212);--ink:light-dark(#141414,#ececec);--mut:light-dark(#5b5853,#a3a09b);--card:light-dark(#f6f5f2,#1b1b1b);--line:light-dark(#d4d1cb,#2e2e2e);--sel:light-dark(#141414,#ececec);--selink:light-dark(#fff,#111)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,48px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px));max-width:1320px;margin-inline:auto}
+h1{font:600 clamp(32px,4vw,44px)/1.05 "Inter Tight",Inter,sans-serif;letter-spacing:-.02em}
+.lead{color:var(--mut);max-width:64ch;margin-top:10px}
+.wrap{display:grid;grid-template-columns:330px minmax(0,1fr);gap:40px;margin-top:28px;align-items:start}
+.left{position:sticky;top:16px;display:flex;flex-direction:column;align-items:center;gap:12px}
+@media(max-width:820px){.wrap{grid-template-columns:minmax(0,1fr)}.left{position:static}}
+.ctrls{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:14px}
+.grp{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.grp h2{font:600 17px/1.2 "Inter Tight",Inter,sans-serif;margin-bottom:8px}
+.row{margin-top:10px}
+.row>label{display:block;font-size:13px;color:var(--mut);margin-bottom:5px}
+.seg{display:flex;flex-wrap:wrap;gap:5px}
+.seg button{font:500 13.5px Inter,sans-serif;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:9px;padding:7px 11px;min-height:36px;cursor:pointer}
+.seg button:hover{border-color:var(--mut)}
+.seg button[aria-pressed=true]{background:var(--sel);color:var(--selink);border-color:var(--sel)}
+.seg button .sw{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px;vertical-align:-1px;border:1px solid #0003}
+.scene{display:flex;gap:5px}
+.save{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:18px}
+.btn{font:600 15px Inter,sans-serif;border:0;border-radius:12px;padding:12px 18px;cursor:pointer;background:var(--sel);color:var(--selink);min-height:44px}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+#st{font-size:14px;color:var(--mut)}
+.sum{font-size:14px;color:var(--mut);margin-top:12px}
+
+/* phone */
+.ph{width:300px;aspect-ratio:1220/2712;overflow:hidden;background:#000;border-radius:38px;padding:9px;box-shadow:0 0 0 1.5px #3a3a3a,0 18px 40px -20px rgba(0,0,0,.45)}
+.sc{--acc:#ff8a3d;--pf:Inter;--tf:"JetBrains Mono";position:relative;height:100%;border-radius:30px;overflow:hidden;color:#f2f2f2;font-family:var(--pf),Inter,sans-serif;display:flex;flex-direction:column;background:#000}
+.sc[data-bg=grafite]{background:#131518}
+.sc[data-bg=noite]{background:linear-gradient(180deg,#0d1626 0%,#05080d 55%,#000 100%)}
+.sb{display:flex;justify-content:space-between;font:500 11px Inter,sans-serif;padding:10px 20px 0;color:#ddd;flex:none}
+.sb i{width:10px;height:10px;border-radius:50%;background:#111;box-shadow:0 0 0 2px #222;position:absolute;left:50%;top:9px;transform:translateX(-50%)}
+.gest{width:96px;height:4px;border-radius:2px;background:#666;margin:0 auto 8px;flex:none}
+.bd{flex:1;padding:18px 18px 0;display:flex;flex-direction:column;min-height:0}
+.hd{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex:none}
+.clk{font-weight:500;line-height:1;letter-spacing:-.02em}
+.sc[data-font=Newsreader] .clk{font-weight:400}
+.hd .r{font-size:11.5px;color:#9a9a9a;text-align:right;line-height:1.4}
+.hd .r b{color:#eee;font-weight:500}
+.sc[data-cpos=centro] .hd{flex-direction:column;align-items:center;text-align:center}
+.sc[data-cpos=centro] .hd .r{text-align:center}
+.sc[data-csize=G] .hd{flex-direction:column;align-items:flex-start}
+.sc[data-csize=G][data-cpos=centro] .hd{align-items:center}
+.sc[data-csize=G] .hd .r{text-align:inherit}
+.sc[data-csize=G] .clk{font-weight:300;letter-spacing:-.04em}
+.hrs{display:flex;justify-content:space-between;margin-top:10px;font:400 10px var(--tf),monospace;color:#777;flex:none}
+.hrs div{text-align:center}
+.hrs b{display:block;font:500 12px Inter,sans-serif;color:#ddd;margin-top:2px}
+.hrs .rain b{color:#7fb6ff}
+.alm{background:color-mix(in srgb,var(--acc) 14%,#000);border:1px solid color-mix(in srgb,var(--acc) 35%,#000);border-radius:14px;padding:9px 12px;margin-top:10px;display:flex;justify-content:space-between;align-items:center;flex:none}
+.alm b{font-size:21px;font-weight:500;color:var(--acc)}
+.alm small{display:block;font-size:11px;color:#aaa;margin-top:2px}
+.alm span.p{font-size:11px;border:1px solid color-mix(in srgb,var(--acc) 45%,#000);border-radius:8px;padding:4px 8px;color:var(--acc)}
+.tlw{flex:1;min-height:0;overflow-y:auto;margin-top:10px;scrollbar-width:none;-webkit-mask-image:linear-gradient(#000 88%,transparent);mask-image:linear-gradient(#000 88%,transparent);padding-bottom:24px}
+.tlw::-webkit-scrollbar{display:none}
+.tl{position:relative;padding-left:16px}
+.tl::before{content:"";position:absolute;left:4px;top:6px;bottom:6px;width:1px;background:#2a2a2a}
+.it{position:relative;padding:var(--pad,5px) 0 calc(var(--pad,5px) + 2px)}
+.it::before{content:"";position:absolute;left:-15px;top:calc(var(--pad,5px) + 6px);width:7px;height:7px;border-radius:50%;background:#000;border:1.5px solid #555}
+.it.now::before{background:var(--acc);border-color:var(--acc)}
+.it.past{opacity:.5}
+.t{font:500 10.5px/1 var(--tf),monospace;color:#888}
+.x{font-size:13px;margin-top:3px;line-height:1.3}
+.k{font-size:11px;color:#888;margin-top:1px}
+.cnt{display:inline-block;font:500 10px Inter,sans-serif;background:#222;color:#bbb;border-radius:6px;padding:0 5px;margin-left:4px;vertical-align:1px}
+.more{font-size:11.5px;color:#777;padding:4px 0 6px}
+.nowl{display:flex;align-items:center;gap:8px;font:500 10.5px var(--tf),monospace;color:var(--acc);margin:2px 0 2px -16px}
+.nowl::after{content:"";flex:1;height:1px;background:color-mix(in srgb,var(--acc) 40%,transparent)}
+.day{font:500 10.5px var(--tf),monospace;color:#666;margin:8px 0 2px -16px}
+.empty{font-size:12.5px;color:#777;padding:4px 0 8px}
+/* timeline styles */
+.sc[data-tl=limpo] .tl{padding-left:0}
+.sc[data-tl=limpo] .tl::before,.sc[data-tl=limpo] .it::before{display:none}
+.sc[data-tl=limpo] .it{display:grid;grid-template-columns:44px minmax(0,1fr);column-gap:8px}
+.sc[data-tl=limpo] .it .t{grid-row:1/3;padding-top:4px}
+.sc[data-tl=limpo] .it.now .t{color:var(--acc)}
+.sc[data-tl=limpo] .nowl,.sc[data-tl=limpo] .day{margin-left:0}
+.sc[data-tl=cartoes] .tl{padding-left:0}
+.sc[data-tl=cartoes] .tl::before,.sc[data-tl=cartoes] .it::before{display:none}
+.sc[data-tl=cartoes] .it{background:#ffffff0d;border-radius:12px;padding:8px 11px;margin-bottom:6px}
+.sc[data-tl=cartoes] .it.now{box-shadow:inset 3px 0 0 var(--acc)}
+.sc[data-tl=cartoes] .nowl,.sc[data-tl=cartoes] .day{margin-left:0}
+/* footer */
+.fav{display:flex;justify-content:space-between;font-size:13.5px;color:#ddd;padding:8px 4px 6px;flex:none}
+.fav.ic{justify-content:space-around;padding:8px 10px}
+.fav svg{width:21px;height:21px;stroke:#e8e8e8;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.srch{margin-bottom:10px;border:1px solid #2a2a2a;border-radius:16px;padding:9px 14px;font-size:12.5px;color:#777;display:flex;gap:8px;align-items:center;flex:none}
+.srch svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.7}
+.hint{text-align:center;font-size:10.5px;color:#555;padding:4px 0 8px;flex:none}
+.dr .qs{border:1px solid #333;border-radius:16px;padding:9px 14px;font-size:13px;color:#777;display:flex;gap:8px;align-items:center;flex:none}
+.dr .qs svg,.gsr svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.7}
+.dr .qs i{width:1px;height:15px;background:var(--acc)}
+.tabs{display:flex;gap:14px;margin-top:12px;flex:none;border-bottom:1px solid #1e1e1e}
+.tabs button{background:none;border:0;color:#777;font:500 12px var(--pf),Inter,sans-serif;padding:6px 0 8px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.tabs button.on{color:#f2f2f2;border-color:var(--acc)}
+.pages{flex:1;min-height:0;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;margin:0 -18px}
+.pages::-webkit-scrollbar{display:none}
+.pg{flex:0 0 100%;scroll-snap-align:start;overflow-y:auto;padding:4px 18px 20px;position:relative;scrollbar-width:none}
+.pg[data-p=all]:not(.grade){padding-right:34px}
+.ap small{display:block;font-size:11px;color:#777;font-weight:400}
+.lh{font:500 11px var(--tf),monospace;color:var(--acc);margin:10px 0 2px}
+.ap{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:300;padding:5px 0}
+.listaic .ap{font-size:15px;font-weight:400}
+.av{width:28px;height:28px;border-radius:9px;background:#1c1c1c;display:grid;place-items:center;font:500 12px Inter,sans-serif;color:#bbb;flex:none}
+.grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px 6px;padding-top:8px}
+.gi{display:flex;flex-direction:column;align-items:center;gap:5px}
+.gi .av{width:42px;height:42px;border-radius:50%;font-size:15px}
+.gi .nm{font-size:10.5px;color:#bbb;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.dr{position:relative}
+.idx{position:absolute;right:14px;top:10px;height:420px;display:flex;flex-direction:column;justify-content:space-between;font:500 9.5px Inter,sans-serif;color:#666}
+.idx .on{color:var(--acc)}
+.kb{background:#101010;padding:8px 4px 6px;display:grid;gap:6px;flex:none}
+.kb div{display:grid;gap:4px}
+.kb span{height:26px;border-radius:5px;background:#262626;display:grid;place-items:center;font-size:11px;color:#ddd}
+.lf{background:#0f1012;margin:0;padding:14px 12px 0}
+.gtop{flex:none}
+.gsr{background:#25272b;border-radius:22px;padding:10px 14px;font-size:13px;color:#aaa;display:flex;gap:8px;align-items:center}
+.dc{background:#1a1b1e;border-radius:16px;overflow:hidden;margin-top:12px}
+.dc .img{height:92px}
+.dc .i0{background:linear-gradient(135deg,#3b4a63,#7c8fa8)}.dc .i1{background:linear-gradient(135deg,#2f5240,#86a88f)}.dc .i2{background:linear-gradient(135deg,#5a3d2b,#b08a6a)}
+.dc .dt{font-size:13.5px;padding:9px 12px 2px;line-height:1.3;font-family:Inter,sans-serif}
+.dc .ds{font-size:11px;color:#888;padding:0 12px 10px;font-family:Inter,sans-serif}
+.tag{flex:none;text-align:center;font-size:10.5px;color:#777;padding:6px 0 8px}
+</style>
+
+<div class="band">
+  <h1>Configurador da home</h1>
+  <p class="lead">A home em linha do tempo com as minhas sugestões já aplicadas. Mude qualquer opção e o celular atualiza na hora; dá para rolar a lista dentro dele e trocar a hora do dia. Quando gostar, toque em “Salvar minha escolha” que eu uso exatamente isso no APK.</p>
+
+  <div class="wrap">
+    <div class="left">
+      <div class="seg scene" id="scene"></div>
+      <div class="ph"><div class="sc" id="sc"></div></div>
+    </div>
+
+    <div>
+      <div class="ctrls" id="ctrls"></div>
+      <div class="save">
+        <button class="btn" id="save">Salvar minha escolha</button>
+        <button class="btn ghost" id="reset">Voltar às sugestões</button>
+        <span id="st" role="status"></span>
+      </div>
+      <p class="sum" id="sum"></p>
+    </div>
+  </div>
+</div>
+
+<script>
+{
+const GROUPS=[
+ {t:'Cores',rows:[
+  {k:'acc',l:'Cor de destaque (o “agora”)',o:[['laranja','Laranja','#ff8a3d'],['limao','Limão','#d8ff5c'],['azul','Azul','#6cb6ff'],['rosa','Rosa','#ff7ab6'],['branco','Branco','#ffffff']]},
+  {k:'bg',l:'Fundo',o:[['preto','Preto puro'],['grafite','Grafite'],['noite','Azul-noite']]}]},
+ {t:'Letras',rows:[
+  {k:'font',l:'Fonte',o:[['Inter','Inter'],['Space Grotesk','Grotesk'],['JetBrains Mono','Mono'],['Newsreader','Serifa']]},
+  {k:'tfont',l:'Horários da lista',o:[['mono','Monoespaçados'],['igual','Mesma fonte']]}]},
+ {t:'Relógio',rows:[
+  {k:'csize',l:'Tamanho',o:[['P','Pequeno'],['M','Médio'],['G','Grande']]},
+  {k:'cpos',l:'Posição',o:[['esquerda','Esquerda'],['centro','Centro']]}]},
+ {t:'Clima',rows:[
+  {k:'wx',l:'Como aparece',o:[['faixa','Faixa de horas'],['linha','Só uma linha'],['avisos','Só avisos na lista']]}]},
+ {t:'Linha do tempo',rows:[
+  {k:'tl',l:'Estilo',o:[['linha','Linha e pontos'],['limpo','Só horários'],['cartoes','Cartões']]},
+  {k:'dens',l:'Espaçamento',o:[['compacta','Compacto'],['normal','Normal'],['folgada','Folgado']]},
+  {k:'past',l:'Notificações anteriores',o:[['1','1 hora'],['3','3 horas'],['6','6 horas']]},
+  {k:'grp',l:'Agrupar notificações',o:[['sim','Por pessoa/app'],['nao','Uma por uma']]},
+  {k:'amanha',l:'Mostrar amanhã',o:[['noite','Só à noite'],['sempre','Sempre']]}]},
+ {t:'Rodapé',rows:[
+  {k:'fav',l:'Apps favoritos',o:[['nenhum','Nenhum'],['nomes','3 nomes'],['icones','4 ícones']]},
+  {k:'busca',l:'Busca',o:[['barra','Barra visível'],['gesto','Só gesto']]}]},
+ {t:'Gaveta de apps (deslizar para cima)',sc:'gaveta',rows:[
+  {k:'gav',l:'Formato',o:[['lista','Lista A-Z'],['listaic','Lista com ícones'],['grade','Grade de ícones']]},
+  {k:'aba',l:'Aba que abre primeiro',o:[['fav','Favoritos'],['top','Mais abertos'],['new','Recentes'],['all','Todos']]},
+  {k:'kb',l:'Ao abrir',o:[['sim','Teclado já aberto'],['nao','Sem teclado']]}]},
+ {t:'Deslizar para a direita (tela da esquerda)',sc:'esquerda',rows:[
+  {k:'esq',l:'O que aparece',o:[['discover','App do Google (Discover)'],['noticias','Nosso painel de notícias'],['nada','Nada']]}]}
+];
+const DEF={acc:'laranja',bg:'preto',font:'Inter',tfont:'mono',csize:'M',cpos:'esquerda',wx:'faixa',tl:'linha',dens:'normal',past:'3',grp:'sim',amanha:'noite',fav:'nenhum',busca:'barra',gav:'lista',kb:'nao',esq:'discover',aba:'fav'};
+const APPS=['Agenda','Alarme','Calculadora','Câmera','Chrome','Configurações','Drive','Fotos','Gmail','Google','iFood','Instagram','Maps','Mensagens','Nubank','Play Store','Shopee','Spotify','Strava','Telefone','Uber','WhatsApp','YouTube'];
+const NEWS=[['g1','há 20 min','Chuva forte deve atingir São Paulo no fim da tarde'],['Folha','há 45 min','Dólar fecha em queda após dados de inflação'],['ge','há 1 h','Palmeiras anuncia reforço para 2027'],['Tecnoblog','há 2 h','Android 17 chega em beta para mais celulares'],['Estadão','há 3 h','Metrô amplia horário durante as festas']];
+const SCENES={
+ tarde:{label:'Tarde',clock:'15:52',sb:'5G · 82%',date:'ter, 1 dez',temp:'27°',desc:'nublado',
+  hrs:[['16h','27°'],['17h','26°'],['18h','22°',1],['19h','21°',1],['20h','21°']],
+  notifs:[['12:05',227,'Shopee','Shopee','Pedido saiu para entrega'],['13:20',152,'Gmail','Gmail','Fatura de dezembro'],['14:10',102,'Gmail','Gmail','Pedido enviado'],['14:12',100,'Gmail','Gmail','Newsletter da semana'],['15:31',21,'Nubank','Nubank','Compra de R$ 42,90'],['15:46',6,'Ana','WhatsApp','Já saí do trabalho'],['15:48',4,'Ana','WhatsApp','Chego às 8, compra pão?']],
+  today:[['16:30','Reunião com fornecedor','em 38 min · Meet','now'],['18:00','Chuva a partir das 18h','leve um guarda-chuva','wx'],['19:00','Academia','']],
+  empty:false,tomorrowLabel:'amanhã · qua 2 dez',tomorrow:[['06:40','Alarme','','alarm'],['09:00','Dentista',''],['12:30','Almoço com Bruno','']],night:false},
+ manha:{label:'Manhã',clock:'06:32',sb:'5G · 100%',date:'qua, 2 dez',temp:'19°',desc:'sol · máx 29°',
+  hrs:[['7h','19°'],['9h','23°'],['12h','27°'],['15h','29°'],['18h','25°']],alarm:['06:40','alarme em 8 min'],
+  notifs:[['23:40',412,'Ana','WhatsApp','Boa noite'],['01:10',322,'Shopee','Shopee','Oferta relâmpago'],['05:50',42,'Gmail','Gmail','Seu extrato chegou'],['05:52',40,'Gmail','Gmail','Confirmação de consulta'],['06:15',17,'Família','WhatsApp','Bom dia!'],['06:18',14,'Família','WhatsApp','Foto'],['06:20',12,'Família','WhatsApp','Alguém pega o bolo?']],
+  today:[['09:00','Dentista','Av. Paulista, 1000 · 25 min de carro','now'],['12:30','Almoço com Bruno',''],['15:00','Calor de 29° no pico','beba água','wx'],['20:00','Aniversário da Carla','lembrete']],
+  empty:false,tomorrowLabel:'quinta · 3 dez',tomorrow:[['06:40','Alarme','','alarm'],['10:00','Entrega do relatório','']],night:false},
+ noite:{label:'Noite',clock:'23:14',sb:'5G · 31%',date:'ter, 1 dez',temp:'18°',desc:'chuva fraca',
+  hrs:[['0h','18°',1],['2h','17°',1],['4h','17°'],['6h','19°'],['8h','22°']],
+  notifs:[['19:50',204,'Strava','Strava','Treino salvo: 42 min'],['21:05',129,'Gmail','Gmail','Confirmação do dentista'],['22:38',36,'Ana','WhatsApp','Chegou bem?'],['22:40',34,'Ana','WhatsApp','Boa noite']],
+  today:[],empty:true,tomorrowLabel:'amanhã · qua 2 dez · 19° a 29°',tomorrow:[['06:40','Alarme','em 7h26 de sono','alarm'],['09:00','Dentista',''],['12:30','Almoço com Bruno','']],night:true}
+};
+const ACC=Object.fromEntries(GROUPS[0].rows[0].o.map(o=>[o[0],o[2]]));
+const CS={P:28,M:38,G:66};const PAD={compacta:'3px',normal:'5px',folgada:'9px'};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let S={...DEF},scene='tarde';
+try{const j=JSON.parse(localStorage.getItem('cfg-home')||'null');if(j)S={...DEF,...j}}catch(e){}
+
+const ctrls=document.getElementById('ctrls'),sc=document.getElementById('sc'),sceneEl=document.getElementById('scene');
+ctrls.innerHTML=GROUPS.map(g=>`<div class="grp"><h2>${g.t}</h2>${g.rows.map(r=>`<div class="row"><label>${r.l}</label><div class="seg" data-k="${r.k}">${r.o.map(o=>`<button type="button" data-v="${o[0]}">${o[2]?`<span class="sw" style="background:${o[2]}"></span>`:''}${o[1]}</button>`).join('')}</div></div>`).join('')}</div>`).join('');
+sceneEl.innerHTML=[...Object.entries(SCENES).map(([k,v])=>[k,v.label]),['gaveta','Gaveta'],['esquerda','Esquerda']].map(([k,l])=>`<button type="button" data-s="${k}">${l}</button>`).join('');
+const KSC={};GROUPS.forEach(g=>g.rows.forEach(r=>KSC[r.k]=g.sc));
+ctrls.addEventListener('click',e=>{const b=e.target.closest('button[data-v]');if(!b)return;const k=b.parentNode.dataset.k;S[k]=b.dataset.v;if(k==='aba')tab=S.aba;if(KSC[k])scene=KSC[k];else if(!SCENES[scene])scene='tarde';mark('');render()});
+sceneEl.addEventListener('click',e=>{const b=e.target.closest('button[data-s]');if(!b)return;scene=b.dataset.s;render()});
+
+const ICONS=['<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>','<path d="M21 12a9 9 0 0 1-13 8l-5 1 1-5a9 9 0 1 1 17-4z"/>','<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>','<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>'];
+const item=(t,x,k,cls,cnt)=>`<div class="it ${cls||''}"><div class="t">${esc(t)}</div><div class="x">${esc(x)}${cnt>1?`<span class="cnt">${cnt}</span>`:''}</div>${k?`<div class="k">${esc(k)}</div>`:''}</div>`;
+
+function notifs(d){
+  const win=+S.past*60;const vis=d.notifs.filter(n=>n[1]<=win),hid=d.notifs.length-vis.length;
+  let rows;
+  if(S.grp==='sim'){const m=new Map();vis.forEach(n=>{const g=m.get(n[2])||{t:n[0],who:n[2],app:n[3],txt:n[4],c:0};g.t=n[0];g.txt=n[4];g.c++;m.set(n[2],g)});
+    rows=[...m.values()].sort((a,b)=>a.t<b.t?-1:1).map(g=>item(g.t,g.who===g.app?g.app:g.who,g.who===g.app?g.txt:g.app+' · '+g.txt,'past',g.c));}
+  else rows=vis.map(n=>item(n[0],n[2]===n[3]?n[3]+': '+n[4]:n[2]+': '+n[4],n[2]===n[3]?'':n[3],'past'));
+  return (hid?`<div class="more">+${hid} ${hid>1?'anteriores':'anterior'}</div>`:'')+rows.join('');
+}
+const SB='<div class="sb"><span>15:54</span><i></i><span>5G · 82%</span></div>';
+const KB=`<div class="kb">${['qwertyuiop','asdfghjkl','zxcvbnm'].map((r,i)=>`<div style="grid-template-columns:${i==2?'1.4fr repeat(7,1fr) 1.4fr':`repeat(${r.length},1fr)`};${i==1?'padding-inline:12px':''}">${(i==2?'⇧'+r+'⌫':r).split('').map(c=>`<span>${c}</span>`).join('')}</div>`).join('')}</div>`;
+const TABS=[['fav','Favoritos'],['top','Mais abertos'],['new','Recentes'],['all','Todos']];
+const FAVS=[['WhatsApp'],['Câmera'],['Spotify'],['Maps'],['Nubank'],['Gmail']];
+const TOP=[['WhatsApp','58 vezes esta semana'],['Instagram','31 vezes'],['Chrome','24 vezes'],['Spotify','19 vezes'],['Nubank','12 vezes'],['Maps','9 vezes']];
+const NEWA=[['Strava','instalado ontem'],['iFood','há 3 dias'],['Shopee','há 1 semana'],['Uber','há 2 semanas']];
+let tab=null;
+function appList(arr,az){
+  if(S.gav==='grade')return `<div class="grid4">${arr.map(a=>`<div class="gi"><span class="av">${esc(a[0][0].toUpperCase())}</span><span class="nm">${esc(a[0])}</span></div>`).join('')}</div>`;
+  let last='';
+  return arr.map(a=>{const L=a[0][0].toUpperCase();const h=az&&L!==last?`<div class="lh">${L}</div>`:'';last=L;
+    return h+`<div class="ap">${S.gav==='listaic'?`<span class="av">${esc(L)}</span>`:''}<span>${esc(a[0])}${a[1]?`<small>${esc(a[1])}</small>`:''}</span></div>`}).join('');
+}
+function drawer(){
+  if(!tab)tab=S.aba;
+  const pages={fav:appList(FAVS),top:appList(TOP),new:appList(NEWA),all:appList(APPS.map(a=>[a]),true)};
+  const idx=S.gav==='grade'?'':`<div class="idx">${[...new Set(APPS.map(a=>a[0].toUpperCase()))].map((l,i)=>`<span>${l}</span>`).join('')}</div>`;
+  sc.innerHTML=`${SB}<div class="bd dr"><div class="qs"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>${S.kb==='sim'?'<i></i>':''}<span>Buscar app ou contato</span></div>
+  <div class="tabs">${TABS.map(t=>`<button type="button" data-tab="${t[0]}">${t[1]}</button>`).join('')}</div>
+  <div class="pages">${TABS.map(t=>`<div class="pg ${S.gav}" data-p="${t[0]}">${pages[t[0]]}${t[0]==='all'?idx:''}</div>`).join('')}</div></div>${S.kb==='sim'?KB:''}<div class="gest" style="margin-top:6px"></div>`;
+  const pg=sc.querySelector('.pages');
+  const setTab=t=>{tab=t;sc.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t))};
+  pg.scrollLeft=TABS.findIndex(t=>t[0]===tab)*pg.clientWidth;setTab(tab);
+  sc.querySelector('.tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;const i=TABS.findIndex(t=>t[0]===b.dataset.tab);pg.scrollTo({left:i*pg.clientWidth,behavior:'smooth'});setTab(b.dataset.tab)};
+  let tm;pg.onscroll=()=>{clearTimeout(tm);tm=setTimeout(()=>{if(!pg.isConnected||!pg.clientWidth)return;const t=TABS[Math.round(pg.scrollLeft/pg.clientWidth)];if(t)setTab(t[0])},80)};
+}
+function left(){
+  if(S.esq==='discover'){sc.innerHTML=`${SB}<div class="bd lf"><div class="gtop"><div class="gsr"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>Pesquisar</div></div>
+   <div class="tlw">${NEWS.slice(0,3).map((n,i)=>`<div class="dc"><div class="img i${i}"></div><div class="dt">${esc(n[2])}</div><div class="ds">${esc(n[0])} · ${esc(n[1])}</div></div>`).join('')}</div>
+   <div class="tag">abre o app do Google, com o visual dele</div></div><div class="gest"></div>`;return}
+  if(S.esq==='noticias'){sc.innerHTML=`${SB}<div class="bd"><div class="hd"><div class="clk" style="font-size:30px">Notícias</div><div class="r">atualizado<br><b>15:40</b></div></div>
+   <div class="tlw"><div class="tl">${NEWS.map(n=>item(n[1],n[2],n[0])).join('')}</div></div><div class="hint">fontes que você escolher · toque abre no navegador</div></div><div class="gest"></div>`;return}
+  sc.innerHTML=`${SB}<div class="bd" style="justify-content:center;align-items:center;text-align:center"><div class="empty" style="font-size:14px">Nada por aqui.<br>O gesto fica livre e a home não se mexe.</div></div><div class="gest"></div>`;
+}
+function render(){
+  sc.dataset.bg=S.bg;sc.dataset.tl=S.tl;sc.dataset.cpos=S.cpos;sc.dataset.csize=S.csize;sc.dataset.font=S.font;
+  sc.style.setProperty('--acc',ACC[S.acc]);sc.style.setProperty('--pf',`"${S.font}"`);
+  sc.style.setProperty('--tf',S.tfont==='mono'?'"JetBrains Mono"':`"${S.font}"`);sc.style.setProperty('--pad',PAD[S.dens]);
+  if(scene==='gaveta')drawer();else if(scene==='esquerda')left();else home();
+  document.querySelectorAll('.seg[data-k]').forEach(g=>g.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',S[g.dataset.k]===b.dataset.v)));
+  sceneEl.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.s===scene));
+  document.getElementById('sum').textContent='Escolha atual: '+GROUPS.flatMap(g=>g.rows).map(r=>r.l.split(' (')[0]+': '+r.o.find(o=>o[0]===S[r.k])[1]).join(' · ');
+  try{localStorage.setItem('cfg-home',JSON.stringify(S))}catch(e){}
+}
+function home(){
+  const d=SCENES[scene];
+  const wxTxt=S.wx==='avisos'?'':`<br><b>${d.temp}</b> ${esc(d.desc)}`;
+  const hrs=S.wx==='faixa'?`<div class="hrs">${d.hrs.map(h=>`<div class="${h[2]?'rain':''}">${h[0]}<b>${h[1]}</b></div>`).join('')}</div>`:'';
+  const today=d.today.filter(i=>i[3]!=='wx'||S.wx!=='linha').map(i=>item(i[0],i[1],i[2],i[3]==='now'?'now':'')).join('');
+  const showTom=d.night||S.amanha==='sempre';
+  const tom=showTom?`<div class="day">${esc(d.tomorrowLabel)}</div>`+d.tomorrow.map(i=>item(i[0],i[1],i[2])).join('')
+    :`<div class="day">${esc(d.tomorrowLabel.split(' · ')[0])}</div>`+d.tomorrow.filter(i=>i[3]==='alarm').map(i=>item(i[0],i[1],i[2])).join('');
+  const fav=S.fav==='nomes'?`<div class="fav"><span>Telefone</span><span>WhatsApp</span><span>Câmera</span></div>`
+    :S.fav==='icones'?`<div class="fav ic">${ICONS.map(p=>`<svg viewBox="0 0 24 24">${p}</svg>`).join('')}</div>`:'';
+  const srch=S.busca==='barra'?`<div class="srch"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>Buscar app ou contato</div>`:`<div class="hint">deslize para cima para buscar</div>`;
+  sc.innerHTML=`<div class="sb"><span>${d.clock}</span><i></i><span>${d.sb}</span></div>
+  <div class="bd"><div class="hd"><div class="clk" style="font-size:${CS[S.csize]}px">${d.clock}</div><div class="r">${d.date}${wxTxt}</div></div>${hrs}
+  ${d.alarm?`<div class="alm"><div><b>${d.alarm[0]}</b><small>${d.alarm[1]}</small></div><span class="p">Pular</span></div>`:''}
+  <div class="tlw"><div class="tl">${notifs(d)}<div class="nowl">agora</div>${d.empty?'<div class="empty">Nada mais hoje.</div>':''}${today}${tom}</div></div>
+  ${fav}${srch}</div><div class="gest"></div>`;
+}
+const st=document.getElementById('st');const mark=t=>st.textContent=t;
+document.getElementById('reset').onclick=()=>{S={...DEF};mark('Sugestões restauradas.');render()};
+let db=null;
+document.getElementById('save').onclick=async()=>{
+  if(!db){mark('Não consegui salvar daqui. Me mande a linha “Escolha atual” abaixo.');return}
+  mark('Salvando…');
+  try{await db.doc('escolha/atual').set({...S,salvoEm:new Date().toISOString()});mark('Salvo. Pode me avisar no chat que eu sigo para o APK.')}
+  catch(e){mark('Não salvou. Me mande a linha “Escolha atual” abaixo.')}
+};
+render();
+(async()=>{try{db=await window.claude?.use?.('db')}catch(e){db=null}
+  if(!db)return;
+  try{const snap=await db.doc('escolha/atual').get();const v=snap.exists?snap.data():null;let hasLocal=false;try{hasLocal=!!localStorage.getItem('cfg-home')}catch(e){}if(v&&v.acc&&!hasLocal){S={...DEF,...v};delete S.salvoEm;render()}}catch(e){}
+})();
+}
+</script>
+
+</body></html>

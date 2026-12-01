@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Linha</string>
+    <string name="notif_listener_label">Linha — Notificações na linha do tempo</string>
+    <string name="lock_service_label">Linha — Bloqueio com toque duplo</string>
+    <string name="lock_service_desc">Permite bloquear a tela com um toque duplo na home do Linha. Nenhum conteúdo de tela é lido.</string>
+</resources>

@@ -1,0 +1,460 @@
+package dev.javaijafoi.linha.data
+
+import android.Manifest
+import android.app.AlarmManager
+import android.content.ContentUris
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationManager
+import android.provider.CalendarContract
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import org.xmlpull.v1.XmlPullParser
+import org.xmlpull.v1.XmlPullParserFactory
+import java.io.StringReader
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
+import kotlin.math.roundToInt
+
+data class CalendarAccount(
+    val id: Long,
+    val displayName: String,
+    val accountName: String,
+    val accountType: String,
+    val color: Int,
+    val visible: Boolean,
+    val isPrimary: Boolean
+)
+
+data class CalEvent(
+    val id: Long,
+    val calendarId: Long,
+    val title: String,
+    val startMs: Long,
+    val endMs: Long,
+    val allDay: Boolean,
+    val location: String,
+    val calendarName: String,
+    val calendarColor: Int
+)
+
+data class AlarmInfo(
+    val triggerMs: Long,
+    val label: String = "Alarme"
+)
+
+data class Hour(
+    val epochMs: Long,
+    val hourLabel: String,
+    val tempC: Int,
+    val rainProb: Int,
+    val isRain: Boolean
+)
+
+data class Weather(
+    val tempC: Int,
+    val desc: String,
+    val maxC: Int,
+    val minC: Int,
+    val hours: List<Hour>,
+    val rainAlertEpochMs: Long? = null,
+    val rainAlertText: String? = null,
+    val heatAlertEpochMs: Long? = null,
+    val heatAlertText: String? = null,
+    val cityLabel: String = "São Paulo"
+)
+
+data class NewsSourceDef(
+    val id: String,
+    val name: String,
+    val rssUrl: String
+)
+
+data class News(
+    val sourceId: String,
+    val sourceName: String,
+    val title: String,
+    val link: String,
+    val publishedMs: Long
+)
+
+val ALL_NEWS_SOURCES = listOf(
+    NewsSourceDef("g1", "g1", "https://g1.globo.com/rss/g1/"),
+    NewsSourceDef("folha", "Folha", "https://feeds.folha.uol.com.br/emcimadahora/rss091.xml"),
+    NewsSourceDef("tecnoblog", "Tecnoblog", "https://tecnoblog.net/feed/"),
+    NewsSourceDef("ge", "ge", "https://ge.globo.com/rss/ge/"),
+    NewsSourceDef("uol", "UOL", "https://rss.home.uol.com.br/index.xml")
+)
+
+fun hasCalendarPermission(context: Context): Boolean =
+    ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
+
+fun hasLocationPermission(context: Context): Boolean =
+    ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+suspend fun loadCalendars(context: Context): List<CalendarAccount> = withContext(Dispatchers.IO) {
+    if (!hasCalendarPermission(context)) return@withContext emptyList()
+    val projection = arrayOf(
+        CalendarContract.Calendars._ID,
+        CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
+        CalendarContract.Calendars.ACCOUNT_NAME,
+        CalendarContract.Calendars.ACCOUNT_TYPE,
+        CalendarContract.Calendars.CALENDAR_COLOR,
+        CalendarContract.Calendars.VISIBLE,
+        CalendarContract.Calendars.IS_PRIMARY
+    )
+    val result = mutableListOf<CalendarAccount>()
+    try {
+        context.contentResolver.query(
+            CalendarContract.Calendars.CONTENT_URI,
+            projection,
+            null,
+            null,
+            "${CalendarContract.Calendars.IS_PRIMARY} DESC, ${CalendarContract.Calendars.CALENDAR_DISPLAY_NAME} ASC"
+        )?.use { c ->
+            while (c.moveToNext()) {
+                val id = c.getLong(0)
+                val display = c.getString(1)?.takeIf { it.isNotBlank() } ?: "Agenda $id"
+                val account = c.getString(2).orEmpty()
+                val type = c.getString(3).orEmpty()
+                val color = c.getInt(4)
+                val visible = c.getInt(5) == 1
+                val primary = c.getInt(6) == 1
+                result += CalendarAccount(
+                    id = id,
+                    displayName = display,
+                    accountName = account,
+                    accountType = type,
+                    color = color,
+                    visible = visible,
+                    isPrimary = primary
+                )
+            }
+        }
+    } catch (_: Throwable) {
+    }
+    result
+}
+
+suspend fun loadEvents(
+    context: Context,
+    selectedCalendarIds: Set<Long>,
+    calendarFilterConfigured: Boolean
+): List<CalEvent> = withContext(Dispatchers.IO) {
+    if (!hasCalendarPermission(context)) return@withContext emptyList()
+    if (calendarFilterConfigured && selectedCalendarIds.isEmpty()) return@withContext emptyList()
+
+    val cal = Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+    val startMs = cal.timeInMillis
+    cal.add(Calendar.DAY_OF_YEAR, 2)
+    val endMs = cal.timeInMillis
+
+    val builder = CalendarContract.Instances.CONTENT_URI.buildUpon()
+    ContentUris.appendId(builder, startMs)
+    ContentUris.appendId(builder, endMs)
+
+    val projection = arrayOf(
+        CalendarContract.Instances.EVENT_ID,
+        CalendarContract.Instances.CALENDAR_ID,
+        CalendarContract.Instances.TITLE,
+        CalendarContract.Instances.BEGIN,
+        CalendarContract.Instances.END,
+        CalendarContract.Instances.ALL_DAY,
+        CalendarContract.Instances.EVENT_LOCATION,
+        CalendarContract.Instances.CALENDAR_DISPLAY_NAME,
+        CalendarContract.Instances.CALENDAR_COLOR,
+        CalendarContract.Instances.VISIBLE
+    )
+
+    val events = mutableListOf<CalEvent>()
+    try {
+        context.contentResolver.query(
+            builder.build(),
+            projection,
+            null,
+            null,
+            "${CalendarContract.Instances.BEGIN} ASC"
+        )?.use { c ->
+            while (c.moveToNext()) {
+                val calId = c.getLong(1)
+                val visible = c.getInt(9) == 1
+                val allowed = if (calendarFilterConfigured) {
+                    calId in selectedCalendarIds
+                } else {
+                    visible
+                }
+                if (!allowed) continue
+
+                val title = c.getString(2)?.takeIf { it.isNotBlank() } ?: continue
+                val begin = c.getLong(3)
+                val end = c.getLong(4)
+                val allDay = c.getInt(5) == 1
+                val location = c.getString(6).orEmpty()
+                val calName = c.getString(7).orEmpty()
+                val calColor = c.getInt(8)
+
+                events += CalEvent(
+                    id = c.getLong(0),
+                    calendarId = calId,
+                    title = title,
+                    startMs = begin,
+                    endMs = end,
+                    allDay = allDay,
+                    location = location,
+                    calendarName = calName,
+                    calendarColor = calColor
+                )
+            }
+        }
+    } catch (_: Throwable) {
+    }
+    events
+}
+
+fun loadNextAlarm(context: Context): AlarmInfo? {
+    return try {
+        val am = context.getSystemService(AlarmManager::class.java)
+        val info = am?.nextAlarmClock ?: return null
+        if (info.triggerTime <= System.currentTimeMillis()) return null
+        AlarmInfo(triggerMs = info.triggerTime)
+    } catch (_: Throwable) {
+        null
+    }
+}
+
+suspend fun loadWeather(context: Context): Weather? = withContext(Dispatchers.IO) {
+    val coords = resolveCoarseCoords(context)
+    val lat = coords?.first ?: -23.5505
+    val lon = coords?.second ?: -46.6333
+    val cityLabel = if (coords != null) "Local" else "São Paulo"
+
+    val url = "https://api.open-meteo.com/v1/forecast" +
+        "?latitude=$lat&longitude=$lon" +
+        "&current=temperature_2m,weather_code" +
+        "&hourly=temperature_2m,precipitation_probability,weather_code" +
+        "&daily=temperature_2m_max,temperature_2m_min" +
+        "&forecast_days=2&timezone=auto"
+
+    try {
+        val body = httpGet(url) ?: return@withContext null
+        val json = JSONObject(body)
+        val current = json.getJSONObject("current")
+        val tempC = current.getDouble("temperature_2m").roundToInt()
+        val wmo = current.getInt("weather_code")
+
+        val daily = json.getJSONObject("daily")
+        val maxC = daily.getJSONArray("temperature_2m_max").getDouble(0).roundToInt()
+        val minC = daily.getJSONArray("temperature_2m_min").getDouble(0).roundToInt()
+
+        val hourly = json.getJSONObject("hourly")
+        val times = hourly.getJSONArray("time")
+        val temps = hourly.getJSONArray("temperature_2m")
+        val probs = hourly.getJSONArray("precipitation_probability")
+        val codes = hourly.getJSONArray("weather_code")
+
+        val isoFmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US)
+        val nowMs = System.currentTimeMillis()
+        val allHours = mutableListOf<Hour>()
+
+        for (i in 0 until times.length()) {
+            val epochMs = isoFmt.parse(times.getString(i))?.time ?: continue
+            val t = temps.getDouble(i).roundToInt()
+            val p = probs.optInt(i, 0)
+            val code = codes.optInt(i, 0)
+            val isRain = p >= 45 || code in 51..67 || code in 80..99
+            val hourStr = times.getString(i).substring(11, 13).toIntOrNull()?.let { "${it}h" } ?: ""
+            allHours += Hour(epochMs, hourStr, t, p, isRain)
+        }
+
+        val upcoming = allHours.filter { it.epochMs >= nowMs - 30 * 60_000L }
+        val strip = upcoming.filterIndexed { index, _ -> index % 2 == 0 }.take(5)
+
+        val endOfToday = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 23)
+            set(Calendar.MINUTE, 59)
+        }.timeInMillis
+
+        val rainAlert = upcoming.firstOrNull { it.epochMs > nowMs && it.epochMs <= endOfToday && it.isRain }
+        val heatAlert = upcoming.firstOrNull { it.epochMs > nowMs && it.epochMs <= endOfToday && it.tempC >= 30 }
+
+        Weather(
+            tempC = tempC,
+            desc = wmoDescription(wmo),
+            maxC = maxC,
+            minC = minC,
+            hours = strip,
+            rainAlertEpochMs = rainAlert?.epochMs,
+            rainAlertText = rainAlert?.let { "Chuva provável (${it.rainProb}%)" },
+            heatAlertEpochMs = if (rainAlert == null) heatAlert?.epochMs else null,
+            heatAlertText = if (rainAlert == null) heatAlert?.let { "Calor de ${it.tempC}° no pico" } else null,
+            cityLabel = cityLabel
+        )
+    } catch (_: Throwable) {
+        null
+    }
+}
+
+private fun resolveCoarseCoords(context: Context): Pair<Double, Double>? {
+    if (!hasLocationPermission(context)) return null
+    return try {
+        val lm = context.getSystemService(LocationManager::class.java) ?: return null
+        val providers = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER, LocationManager.GPS_PROVIDER)
+        var best: Location? = null
+        for (p in providers) {
+            val loc = try {
+                @Suppress("MissingPermission")
+                lm.getLastKnownLocation(p)
+            } catch (_: Throwable) {
+                null
+            }
+            if (loc != null && (best == null || loc.time > best.time)) {
+                best = loc
+            }
+        }
+        best?.let { it.latitude to it.longitude }
+    } catch (_: Throwable) {
+        null
+    }
+}
+
+private fun wmoDescription(code: Int): String = when (code) {
+    0 -> "céu limpo"
+    1, 2 -> "poucas nuvens"
+    3 -> "nublado"
+    45, 48 -> "neblina"
+    51, 53, 55 -> "garoa"
+    61, 63, 65 -> "chuva"
+    66, 67 -> "chuva fria"
+    80, 81, 82 -> "pancadas"
+    95, 96, 99 -> "trovoada"
+    else -> "variável"
+}
+
+suspend fun loadNews(enabledSourceIds: Set<String>): List<News> = withContext(Dispatchers.IO) {
+    val sources = ALL_NEWS_SOURCES.filter { it.id in enabledSourceIds }
+        .ifEmpty { ALL_NEWS_SOURCES.take(3) }
+
+    val items = mutableListOf<News>()
+    for (src in sources) {
+        try {
+            val xml = httpGet(src.rssUrl) ?: continue
+            items += parseRss(src, xml)
+        } catch (_: Throwable) {
+        }
+    }
+    items.sortedByDescending { it.publishedMs }.take(30)
+}
+
+private fun parseRss(src: NewsSourceDef, xml: String): List<News> {
+    val out = mutableListOf<News>()
+    val factory = XmlPullParserFactory.newInstance()
+    factory.isNamespaceAware = false
+    val parser = factory.newPullParser()
+    parser.setInput(StringReader(xml))
+
+    var inItem = false
+    var tag = ""
+    var title = ""
+    var link = ""
+    var pubDate = ""
+
+    var eventType = parser.eventType
+    while (eventType != XmlPullParser.END_DOCUMENT) {
+        when (eventType) {
+            XmlPullParser.START_TAG -> {
+                tag = parser.name.lowercase(Locale.ROOT)
+                if (tag == "item" || tag == "entry") {
+                    inItem = true
+                    title = ""
+                    link = ""
+                    pubDate = ""
+                } else if (inItem && tag == "link") {
+                    val href = parser.getAttributeValue(null, "href")
+                    if (!href.isNullOrBlank()) link = href
+                }
+            }
+            XmlPullParser.TEXT -> {
+                if (inItem) {
+                    val text = parser.text.orEmpty().trim()
+                    when (tag) {
+                        "title" -> if (title.isEmpty()) title = text
+                        "link" -> if (link.isEmpty()) link = text
+                        "pubdate", "published", "updated" -> if (pubDate.isEmpty()) pubDate = text
+                    }
+                }
+            }
+            XmlPullParser.END_TAG -> {
+                val endTag = parser.name.lowercase(Locale.ROOT)
+                if ((endTag == "item" || endTag == "entry") && inItem) {
+                    if (title.isNotBlank() && link.isNotBlank()) {
+                        out += News(
+                            sourceId = src.id,
+                            sourceName = src.name,
+                            title = title.replace(Regex("\\s+"), " "),
+                            link = link,
+                            publishedMs = parseRssDate(pubDate)
+                        )
+                    }
+                    inItem = false
+                }
+                tag = ""
+            }
+        }
+        eventType = parser.next()
+    }
+    return out.take(10)
+}
+
+private val RSS_DATE_FORMATS = listOf(
+    "EEE, dd MMM yyyy HH:mm:ss Z",
+    "EEE, dd MMM yyyy HH:mm:ss zzz",
+    "yyyy-MM-dd'T'HH:mm:ssXXX",
+    "yyyy-MM-dd'T'HH:mm:ss'Z'"
+)
+
+private fun parseRssDate(raw: String): Long {
+    if (raw.isBlank()) return System.currentTimeMillis()
+    for (pattern in RSS_DATE_FORMATS) {
+        try {
+            val fmt = SimpleDateFormat(pattern, Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }
+            val parsed = fmt.parse(raw)
+            if (parsed != null) return parsed.time
+        } catch (_: Throwable) {
+        }
+    }
+    return System.currentTimeMillis()
+}
+
+private fun httpGet(urlStr: String): String? {
+    var conn: HttpURLConnection? = null
+    return try {
+        conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 7000
+            readTimeout = 7000
+            setRequestProperty("User-Agent", "LinhaLauncher/0.2")
+        }
+        if (conn.responseCode in 200..299) {
+            conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } else {
+            null
+        }
+    } catch (_: Throwable) {
+        null
+    } finally {
+        conn?.disconnect()
+    }
+}

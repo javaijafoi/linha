@@ -66,6 +66,7 @@ import dev.javaijafoi.linha.data.CalEvent
 import dev.javaijafoi.linha.data.ClockPos
 import dev.javaijafoi.linha.data.ClockSize
 import dev.javaijafoi.linha.data.FavMode
+import dev.javaijafoi.linha.data.HomeGestureAction
 import dev.javaijafoi.linha.data.LauncherSettings
 import dev.javaijafoi.linha.data.NotifAction
 import dev.javaijafoi.linha.data.NotifItem
@@ -87,11 +88,10 @@ data class HomeData(
 
 data class HomeActions(
     val onOpenDrawer: () -> Unit,
-    val onSwipeLeftPanel: () -> Unit,
+    val onHomeGesture: (HomeGestureAction) -> Unit,
     val onOpenSettings: () -> Unit,
     val onOpenClock: () -> Unit,
     val onOpenCalendar: () -> Unit,
-    val onDoubleTapLock: () -> Unit,
     val onDismissNotif: (NotifItem) -> Unit,
     val onReplyNotif: (NotifItem, NotifAction, String) -> Unit,
     val onMuteApp: (String) -> Unit,
@@ -124,23 +124,39 @@ fun HomeScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(pal.backgroundBrush)
-            .pointerInput(settings.doubleTapLock) {
+            .pointerInput(settings.homeDoubleTap) {
                 detectTapGestures(
                     onDoubleTap = {
-                        if (settings.doubleTapLock) actions.onDoubleTapLock()
+                        actions.onHomeGesture(settings.homeDoubleTap)
                     },
                     onLongPress = {
                         actions.onOpenSettings()
                     }
                 )
             }
-            .pointerInput(settings.leftPanel) {
+            .pointerInput(settings.homeSwipeLeft, settings.homeSwipeRight) {
                 var dx = 0f
                 detectHorizontalDragGestures(
                     onDragStart = { dx = 0f },
                     onHorizontalDrag = { _, dragAmount -> dx += dragAmount },
                     onDragEnd = {
-                        if (dx > 120f) actions.onSwipeLeftPanel()
+                        when {
+                            dx < -110f -> actions.onHomeGesture(settings.homeSwipeLeft)
+                            dx > 110f -> actions.onHomeGesture(settings.homeSwipeRight)
+                        }
+                    }
+                )
+            }
+            .pointerInput(settings.homeSwipeDown, settings.homeSwipeUp) {
+                var dy = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { dy = 0f },
+                    onVerticalDrag = { _, dragAmount -> dy += dragAmount },
+                    onDragEnd = {
+                        when {
+                            dy > 100f -> actions.onHomeGesture(settings.homeSwipeDown)
+                            dy < -100f -> actions.onHomeGesture(settings.homeSwipeUp)
+                        }
                     }
                 )
             }
@@ -149,15 +165,28 @@ fun HomeScreen(
             .padding(horizontal = 20.dp, vertical = 14.dp)
     ) {
         // Header (Clock + Date/Weather + discreet Settings trigger)
-        HomeHeader(
-            settings = settings,
-            nowMs = data.nowMs,
-            weather = data.weather,
-            pal = pal,
-            onOpenClock = actions.onOpenClock,
-            onOpenCalendar = actions.onOpenCalendar,
-            onOpenSettings = actions.onOpenSettings
-        )
+        Box(
+            modifier = Modifier.pointerInput(settings.homeSwipeDown) {
+                var dy = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { dy = 0f },
+                    onVerticalDrag = { _, dragAmount -> dy += dragAmount },
+                    onDragEnd = {
+                        if (dy > 75f) actions.onHomeGesture(settings.homeSwipeDown)
+                    }
+                )
+            }
+        ) {
+            HomeHeader(
+                settings = settings,
+                nowMs = data.nowMs,
+                weather = data.weather,
+                pal = pal,
+                onOpenClock = actions.onOpenClock,
+                onOpenCalendar = actions.onOpenCalendar,
+                onOpenSettings = actions.onOpenSettings
+            )
+        }
 
         // Hourly weather strip
         if (settings.weatherMode == WeatherMode.FAIXA && data.weather != null && data.weather.hours.isNotEmpty()) {
@@ -497,13 +526,13 @@ fun HomeScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .pointerInput(Unit) {
+                .pointerInput(settings.homeSwipeUp) {
                     var dy = 0f
                     detectVerticalDragGestures(
                         onDragStart = { dy = 0f },
                         onVerticalDrag = { _, dragAmount -> dy += dragAmount },
                         onDragEnd = {
-                            if (dy < -40f) actions.onOpenDrawer()
+                            if (dy < -40f) actions.onHomeGesture(settings.homeSwipeUp)
                         }
                     )
                 }
@@ -667,7 +696,10 @@ private fun SwipeDismissWrapper(
             Modifier.pointerInput(Unit) {
                 detectHorizontalDragGestures(
                     onDragStart = { dx = 0f },
-                    onHorizontalDrag = { _, dragAmount -> dx += dragAmount },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        dx += dragAmount
+                    },
                     onDragEnd = {
                         if (dx < -110f) onDismiss()
                         dx = 0f

@@ -70,6 +70,9 @@ fun WizardScreen(
     onOpenNotifSettings: () -> Unit,
     onOpenAppDetails: () -> Unit,
     onOpenHomeSettings: () -> Unit,
+    onOpenOutlook: () -> Unit,
+    onAddIcsFeed: (String, String) -> Unit,
+    onRemoveIcsFeed: (Long) -> Unit,
     onFinish: () -> Unit
 ) {
     val pal = paletteFor(settings)
@@ -326,68 +329,91 @@ fun WizardScreen(
                 }
 
                 2 -> {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        Text(
-                            text = "Qual agenda mostrar?",
-                            color = pal.ink,
-                            fontFamily = pal.primaryFont,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "Marque apenas as agendas que devem aparecer na sua linha do tempo.",
-                            color = pal.muted,
-                            fontSize = 14.sp
-                        )
-                        Spacer(Modifier.height(16.dp))
-
-                        if (!hasCalendarPerm) {
-                            WizardActionCard(
-                                title = "Permitir leitura da agenda",
-                                subtitle = "O Linha lê seus compromissos localmente e nunca envia para fora.",
-                                buttonLabel = "Permitir agenda",
-                                pal = pal,
-                                onClick = onRequestCalendarPerm
-                            )
-                        } else if (calendars.isEmpty()) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        item {
                             Text(
-                                text = "Nenhuma agenda encontrada neste aparelho ainda.",
+                                text = "Qual agenda mostrar?",
+                                color = pal.ink,
+                                fontFamily = pal.primaryFont,
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "Marque apenas as agendas que devem aparecer na sua linha do tempo.",
                                 color = pal.muted,
                                 fontSize = 14.sp
                             )
+                        }
+
+                        if (!hasCalendarPerm) {
+                            item {
+                                WizardActionCard(
+                                    title = "Permitir leitura da agenda",
+                                    subtitle = "O Linha lê seus compromissos localmente e nunca envia para fora.",
+                                    buttonLabel = "Permitir agenda",
+                                    pal = pal,
+                                    onClick = onRequestCalendarPerm
+                                )
+                            }
+                        }
+
+                        if (calendars.isEmpty()) {
+                            if (hasCalendarPerm) {
+                                item {
+                                    Text(
+                                        text = "Nenhuma agenda encontrada neste aparelho ainda.",
+                                        color = pal.muted,
+                                        fontSize = 14.sp
+                                    )
+                                }
+                            }
                         } else {
-                            CalendarPickerSection(
-                                calendars = calendars,
-                                previewEvents = previewEvents,
-                                selectedIds = settings.selectedCalendarIds,
-                                filterConfigured = settings.calendarFilterConfigured,
-                                pal = pal,
-                                nowMs = nowMs,
-                                onToggleCalendar = { cal ->
-                                    onUpdateSettings { cur ->
-                                        val base = if (cur.calendarFilterConfigured) {
-                                            cur.selectedCalendarIds
-                                        } else {
-                                            calendars.filter { it.visible }.map { it.id }.toSet()
+                            item {
+                                CalendarPickerSection(
+                                    calendars = calendars,
+                                    previewEvents = previewEvents,
+                                    selectedIds = settings.selectedCalendarIds,
+                                    filterConfigured = settings.calendarFilterConfigured,
+                                    pal = pal,
+                                    nowMs = nowMs,
+                                    onToggleCalendar = { cal ->
+                                        onUpdateSettings { cur ->
+                                            val base = if (cur.calendarFilterConfigured) {
+                                                cur.selectedCalendarIds
+                                            } else {
+                                                calendars.filter { it.visible }.map { it.id }.toSet()
+                                            }
+                                            val next = if (cal.id in base) base - cal.id else base + cal.id
+                                            cur.copy(
+                                                selectedCalendarIds = next,
+                                                calendarFilterConfigured = true
+                                            )
                                         }
-                                        val next = if (cal.id in base) base - cal.id else base + cal.id
-                                        cur.copy(
-                                            selectedCalendarIds = next,
-                                            calendarFilterConfigured = true
-                                        )
-                                    }
-                                },
-                                onSelectIds = { ids ->
-                                    onUpdateSettings { cur ->
-                                        cur.copy(
-                                            selectedCalendarIds = ids,
-                                            calendarFilterConfigured = true
-                                        )
-                                    }
-                                },
-                                scrollable = true,
-                                modifier = Modifier.weight(1f)
+                                    },
+                                    onSelectIds = { ids ->
+                                        onUpdateSettings { cur ->
+                                            cur.copy(
+                                                selectedCalendarIds = ids,
+                                                calendarFilterConfigured = true
+                                            )
+                                        }
+                                    },
+                                    scrollable = false
+                                )
+                            }
+                        }
+
+                        item {
+                            MicrosoftCalendarSection(
+                                feeds = settings.icsFeeds,
+                                pal = pal,
+                                onOpenOutlook = onOpenOutlook,
+                                onAddFeed = onAddIcsFeed,
+                                onRemoveFeed = onRemoveIcsFeed
                             )
                         }
                     }

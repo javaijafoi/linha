@@ -44,11 +44,12 @@ import dev.javaijafoi.linha.data.ClockPos
 import dev.javaijafoi.linha.data.ClockSize
 import dev.javaijafoi.linha.data.Density
 import dev.javaijafoi.linha.data.DrawerFormat
+import dev.javaijafoi.linha.data.DrawerGestureAction
 import dev.javaijafoi.linha.data.DrawerTab
 import dev.javaijafoi.linha.data.FavMode
 import dev.javaijafoi.linha.data.FontChoice
+import dev.javaijafoi.linha.data.HomeGestureAction
 import dev.javaijafoi.linha.data.LauncherSettings
-import dev.javaijafoi.linha.data.LeftPanel
 import dev.javaijafoi.linha.data.SearchBarMode
 import dev.javaijafoi.linha.data.TimeFont
 import dev.javaijafoi.linha.data.TlStyle
@@ -65,6 +66,9 @@ data class SettingsActions(
     val onRequestLocationPerm: () -> Unit,
     val onOpenAccessibilitySettings: () -> Unit,
     val onOpenHomeSettings: () -> Unit,
+    val onOpenOutlook: () -> Unit,
+    val onAddIcsFeed: (String, String) -> Unit,
+    val onRemoveIcsFeed: (Long) -> Unit,
     val onBack: () -> Unit
 )
 
@@ -223,11 +227,23 @@ fun SettingsScreen(
             }
 
             item {
-                SettingGroup("Tela da esquerda", cardUi, lineUi, pal) {
-                    OptionRow("Deslizar para a direita", LeftPanel.entries, settings.leftPanel, pal, label = { it.label }) { v ->
-                        actions.onUpdate { it.copy(leftPanel = v) }
+                SettingGroup("Gestos na Home", cardUi, lineUi, pal) {
+                    OptionRow("Direita → Esquerda", HomeGestureAction.entries, settings.homeSwipeLeft, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(homeSwipeLeft = v) }
                     }
-                    if (settings.leftPanel == LeftPanel.NOTICIAS) {
+                    OptionRow("Esquerda → Direita", HomeGestureAction.entries, settings.homeSwipeRight, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(homeSwipeRight = v) }
+                    }
+                    OptionRow("Para cima (rodapé/tela)", HomeGestureAction.entries, settings.homeSwipeUp, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(homeSwipeUp = v) }
+                    }
+                    OptionRow("Para baixo (topo/tela)", HomeGestureAction.entries, settings.homeSwipeDown, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(homeSwipeDown = v) }
+                    }
+                    OptionRow("Toque duplo", HomeGestureAction.entries, settings.homeDoubleTap, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(homeDoubleTap = v, doubleTapLock = v == HomeGestureAction.TRAVAR) }
+                    }
+                    if (settings.homeSwipeLeft == HomeGestureAction.NOTICIAS || settings.homeSwipeRight == HomeGestureAction.NOTICIAS) {
                         Text("Fontes de notícias", color = pal.muted, fontSize = 12.5.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             ALL_NEWS_SOURCES.forEach { src ->
@@ -254,11 +270,37 @@ fun SettingsScreen(
             }
 
             item {
+                SettingGroup("Gestos na Gaveta", cardUi, lineUi, pal) {
+                    OptionRow(
+                        "Arrastar de lado troca de aba",
+                        listOf(true, false),
+                        settings.drawerSwipeSwitchesTabs,
+                        pal,
+                        label = { if (it) "Troca de aba" else "Executa gesto" }
+                    ) { v ->
+                        actions.onUpdate { it.copy(drawerSwipeSwitchesTabs = v) }
+                    }
+                    OptionRow("Para baixo (na barra de busca)", DrawerGestureAction.entries, settings.drawerSwipeDown, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(drawerSwipeDown = v) }
+                    }
+                    OptionRow("Direita → Esquerda", DrawerGestureAction.entries, settings.drawerSwipeLeft, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(drawerSwipeLeft = v) }
+                    }
+                    OptionRow("Esquerda → Direita", DrawerGestureAction.entries, settings.drawerSwipeRight, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(drawerSwipeRight = v) }
+                    }
+                }
+            }
+
+            item {
                 SettingGroup("Agendas exibidas", cardUi, lineUi, pal) {
                     if (!hasCalendarPerm) {
-                        PermissionRow("Permissão de agenda", "Necessária para listar agendas", "Permitir", pal, false, actions.onRequestCalendarPerm)
-                    } else if (calendars.isEmpty()) {
-                        Text("Nenhuma agenda encontrada no aparelho.", color = pal.muted, fontSize = 13.sp)
+                        PermissionRow("Permissão de agenda", "Necessária para listar agendas do aparelho", "Permitir", pal, false, actions.onRequestCalendarPerm)
+                    }
+                    if (calendars.isEmpty()) {
+                        if (hasCalendarPerm) {
+                            Text("Nenhuma agenda encontrada no aparelho.", color = pal.muted, fontSize = 13.sp)
+                        }
                     } else {
                         CalendarPickerSection(
                             calendars = calendars,
@@ -286,6 +328,13 @@ fun SettingsScreen(
                             scrollable = false
                         )
                     }
+                    MicrosoftCalendarSection(
+                        feeds = settings.icsFeeds,
+                        pal = pal,
+                        onOpenOutlook = actions.onOpenOutlook,
+                        onAddFeed = actions.onAddIcsFeed,
+                        onRemoveFeed = actions.onRemoveIcsFeed
+                    )
                 }
             }
 

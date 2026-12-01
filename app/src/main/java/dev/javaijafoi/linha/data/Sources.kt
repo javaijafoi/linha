@@ -473,7 +473,22 @@ private fun httpGet(urlStr: String): String? {
             setRequestProperty("User-Agent", "LinhaLauncher/0.2")
         }
         if (conn.responseCode in 200..299) {
-            conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val bytes = conn.inputStream.use { it.readBytes() }
+            val contentTypeCharset = conn.contentType
+                ?.substringAfter("charset=", "")
+                ?.substringBefore(';')
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+            val headerProbe = String(bytes, 0, minOf(bytes.size, 256), Charsets.ISO_8859_1)
+            val xmlEncoding = Regex("""encoding\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+                .find(headerProbe)?.groupValues?.get(1)
+            val charsetName = contentTypeCharset ?: xmlEncoding ?: "UTF-8"
+            val charset = try {
+                java.nio.charset.Charset.forName(charsetName)
+            } catch (_: Throwable) {
+                Charsets.UTF_8
+            }
+            String(bytes, charset)
         } else {
             null
         }

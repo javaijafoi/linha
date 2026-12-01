@@ -109,6 +109,24 @@ object NotifStore {
         }
     }
 
+    @Suppress("WrongConstant")
+    fun expandNotificationShade(context: Context): Boolean {
+        try {
+            if (lockRef?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS) == true) {
+                return true
+            }
+        } catch (_: Throwable) {
+        }
+        return try {
+            val sbService = context.getSystemService("statusbar") ?: return false
+            val cls = Class.forName("android.app.StatusBarManager")
+            cls.getMethod("expandNotificationsPanel").invoke(sbService)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     fun isListenerEnabled(context: Context): Boolean {
         val flat = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
             ?: return false

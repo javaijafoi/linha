@@ -17,23 +17,32 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.javaijafoi.linha.data.CalEvent
 import dev.javaijafoi.linha.data.CalendarAccount
+import dev.javaijafoi.linha.data.IcsFeed
+import dev.javaijafoi.linha.data.normalizeIcsUrl
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -365,5 +374,148 @@ private fun QuickPill(label: String, pal: Pal, onClick: () -> Unit) {
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium
         )
+    }
+}
+
+@Composable
+fun MicrosoftCalendarSection(
+    feeds: List<IcsFeed>,
+    pal: Pal,
+    onOpenOutlook: () -> Unit,
+    onAddFeed: (name: String, url: String) -> Unit,
+    onRemoveFeed: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var showForm by remember { mutableStateOf(false) }
+    var feedName by remember { mutableStateOf("Microsoft / Trabalho") }
+    var feedUrl by remember { mutableStateOf("") }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(pal.cardBg)
+            .border(1.dp, pal.line, RoundedCornerShape(12.dp))
+            .padding(12.dp)
+    ) {
+        Text(
+            text = "Microsoft / Outlook",
+            color = pal.ink,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Text(
+            text = "Opção 1: no app Outlook, abra Configurações → sua conta → ative “Sincronizar calendários” para ela aparecer na lista acima.",
+            color = pal.muted,
+            fontSize = 12.sp,
+            lineHeight = 16.sp
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QuickPill(label = "Abrir Outlook", pal = pal, onClick = onOpenOutlook)
+            QuickPill(
+                label = if (showForm) "Fechar link ICS" else "+ Link ICS (Outlook web)",
+                pal = pal,
+                onClick = { showForm = !showForm }
+            )
+        }
+
+        if (feeds.isNotEmpty()) {
+            Spacer(Modifier.height(2.dp))
+            feeds.forEach { f ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(9.dp))
+                        .border(1.dp, pal.line, RoundedCornerShape(9.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(f.name, color = pal.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            text = f.url,
+                            color = pal.dim,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = "Remover link ICS",
+                        tint = pal.muted,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clickable { onRemoveFeed(f.id) }
+                    )
+                }
+            }
+        }
+
+        if (showForm) {
+            Text(
+                text = "Opção 2: no Outlook web (outlook.office.com → Configurações → Calendário → Calendários compartilhados → Publicar um calendário → ICS), cole o link abaixo:",
+                color = pal.muted,
+                fontSize = 11.5.sp,
+                lineHeight = 16.sp
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(1.dp, pal.line, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+            ) {
+                if (feedName.isEmpty()) Text("Nome da agenda", color = pal.dim, fontSize = 13.sp)
+                BasicTextField(
+                    value = feedName,
+                    onValueChange = { feedName = it },
+                    singleLine = true,
+                    textStyle = TextStyle(color = pal.ink, fontSize = 13.sp, fontFamily = pal.primaryFont),
+                    cursorBrush = SolidColor(pal.accent),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(1.dp, pal.line, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+            ) {
+                if (feedUrl.isEmpty()) Text("https://... ou webcal://... (.ics)", color = pal.dim, fontSize = 13.sp)
+                BasicTextField(
+                    value = feedUrl,
+                    onValueChange = { feedUrl = it },
+                    singleLine = true,
+                    textStyle = TextStyle(color = pal.ink, fontSize = 13.sp, fontFamily = pal.timeFont),
+                    cursorBrush = SolidColor(pal.accent),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            val cleanUrl = normalizeIcsUrl(feedUrl)
+            val canAdd = feedName.isNotBlank() &&
+                (cleanUrl.startsWith("https://", ignoreCase = true) || cleanUrl.startsWith("http://", ignoreCase = true))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(if (canAdd) pal.accent else pal.line)
+                    .clickable(enabled = canAdd) {
+                        onAddFeed(feedName.trim(), cleanUrl)
+                        feedUrl = ""
+                        showForm = false
+                    }
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = "Adicionar agenda ICS",
+                    color = if (canAdd) Color.Black else pal.muted,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
     }
 }

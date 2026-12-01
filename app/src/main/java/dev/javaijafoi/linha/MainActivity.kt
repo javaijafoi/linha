@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.AlarmClock
 import android.provider.CalendarContract
+import android.provider.MediaStore
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -33,7 +34,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.javaijafoi.linha.data.AlarmInfo
 import dev.javaijafoi.linha.data.CalEvent
 import dev.javaijafoi.linha.data.CalendarAccount
-import dev.javaijafoi.linha.data.LeftPanel
+import dev.javaijafoi.linha.data.DrawerGestureAction
+import dev.javaijafoi.linha.data.HomeGestureAction
+import dev.javaijafoi.linha.data.IcsFeed
 import dev.javaijafoi.linha.data.News
 import dev.javaijafoi.linha.data.NotifStore
 import dev.javaijafoi.linha.data.Weather
@@ -42,6 +45,7 @@ import dev.javaijafoi.linha.data.hasLocationPermission
 import dev.javaijafoi.linha.data.loadCalendarPreviewEvents
 import dev.javaijafoi.linha.data.loadCalendars
 import dev.javaijafoi.linha.data.loadEvents
+import dev.javaijafoi.linha.data.loadIcsEvents
 import dev.javaijafoi.linha.data.loadNews
 import dev.javaijafoi.linha.data.loadNextAlarm
 import dev.javaijafoi.linha.data.loadWeather
@@ -55,6 +59,7 @@ import dev.javaijafoi.linha.ui.SettingsScreen
 import dev.javaijafoi.linha.ui.WizardScreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.Calendar
 
 enum class Screen {
     WIZARD,
@@ -111,19 +116,116 @@ class MainActivity : ComponentActivity() {
 
             fun refreshEventsAndCalendars() {
                 scope.launch {
-                    if (hasCalendarPermission(this@MainActivity)) {
-                        calendars = loadCalendars(this@MainActivity)
-                        events = loadEvents(
-                            this@MainActivity,
-                            settings.selectedCalendarIds,
-                            settings.calendarFilterConfigured
-                        )
-                        previewEvents = loadCalendarPreviewEvents(this@MainActivity, 14)
+                    val curSettings = settingsStore.state.value
+                    val deviceCals = if (hasCalendarPermission(this@MainActivity)) {
+                        loadCalendars(this@MainActivity)
                     } else {
-                        calendars = emptyList()
-                        events = emptyList()
-                        previewEvents = emptyList()
+                        emptyList()
                     }
+                    val icsCals = curSettings.icsFeeds.map { f ->
+                        CalendarAccount(
+                            id = f.id,
+                            displayName = f.name,
+                            accountName = "Microsoft / ICS",
+                            accountType = "ICS",
+                            color = f.color,
+                            visible = f.enabled,
+                            isPrimary = false
+                        )
+                    }
+                    calendars = deviceCals + icsCals
+
+                    val deviceEvents = if (hasCalendarPermission(this@MainActivity)) {
+                        loadEvents(
+                            this@MainActivity,
+                            curSettings.selectedCalendarIds,
+                            curSettings.calendarFilterConfigured
+                        )
+                    } else {
+                        emptyList()
+                    }
+                    val devicePreview = if (hasCalendarPermission(this@MainActivity)) {
+                        loadCalendarPreviewEvents(this@MainActivity, 14)
+                    } else {
+                        emptyList()
+                    }
+
+                    val startCal = Calendar.getInstance().apply {
+                        set(Calendar.HOUR_OF_DAY, 0)
+                        set(Calendar.MINUTE, 0)
+                        set(Calendar.SECOND, 0)
+                        set(Calendar.MILLISECOND, 0)
+                    }
+                    val startMs = startCal.timeInMillis
+                    val endTwoDaysMs = (startCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 2) }.timeInMillis
+                    val endFourteenDaysMs = (startCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 14) }.timeInMillis
+
+                    val icsPreview = loadIcsEvents(
+                        this@MainActivity,
+                        curSettings.icsFeeds,
+                        startMs,
+                        endFourteenDaysMs
+                    )
+                    val icsVisible = icsPreview.filter { ev ->
+                        ev.startMs < endTwoDaysMs &&
+                            (!curSettings.calendarFilterConfigured || ev.calendarId in curSettings.selectedCalendarIds)
+                    }
+
+                    events = (deviceEvents + icsVisible).sortedBy { it.startMs }
+                    previewEvents = (devicePreview + icsPreview).sortedBy { it.startMs }
+                }
+            }
+
+            fun addIcsFeed(name: String, url: String) {
+                settingsStore.update { cur ->
+                    val nextId = (cur.icsFeeds.minOfOrNull { it.id }?.coerceAtMost(-1000L) ?: -1000L) - 1L
+                    val feed = IcsFeed(id = nextId, name = name, url = url)
+                    val nextSelected = if (cur.calendarFilterConfigured) {
+                        cur.selectedCalendarIds + nextId
+                    } else {
+                        cur.selectedCalendarIds
+                    }
+                    cur.copy(
+                        icsFeeds = cur.icsFeeds + feed,
+                        selectedCalendarIds = nextSelected
+                    )
+                }
+            }
+
+            fun removeIcsFeed(id: Long) {
+                settingsStore.update { cur ->
+                    cur.copy(
+                        icsFeeds = cur.icsFeeds.filterNot { it.id == id },
+                        selectedCalendarIds = cur.selectedCalendarIds - id
+                    )
+                }
+            }
+
+            fun executeHomeGesture(action: HomeGestureAction) {
+                when (action) {
+                    HomeGestureAction.NADA -> {}
+                    HomeGestureAction.GAVETA -> screen = Screen.DRAWER
+                    HomeGestureAction.DISCOVER -> appsRepo.openGoogleDiscover()
+                    HomeGestureAction.NOTICIAS -> screen = Screen.NEWS
+                    HomeGestureAction.NOTIFICACOES -> NotifStore.expandNotificationShade(this@MainActivity)
+                    HomeGestureAction.AJUSTES -> screen = Screen.SETTINGS
+                    HomeGestureAction.TRAVAR -> {
+                        if (!NotifStore.lockScreenNow()) {
+                            openAccessibilitySettings()
+                        }
+                    }
+                    HomeGestureAction.CAMERA -> openCameraApp()
+                }
+            }
+
+            fun executeDrawerGesture(action: DrawerGestureAction) {
+                when (action) {
+                    DrawerGestureAction.NADA -> {}
+                    DrawerGestureAction.FECHAR -> screen = Screen.HOME
+                    DrawerGestureAction.BUSCA -> {}
+                    DrawerGestureAction.DISCOVER -> appsRepo.openGoogleDiscover()
+                    DrawerGestureAction.NOTICIAS -> screen = Screen.NEWS
+                    DrawerGestureAction.AJUSTES -> screen = Screen.SETTINGS
                 }
             }
 
@@ -189,7 +291,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(settings.selectedCalendarIds, settings.calendarFilterConfigured, permTick) {
+            LaunchedEffect(settings.selectedCalendarIds, settings.calendarFilterConfigured, settings.icsFeeds, permTick) {
                 refreshEventsAndCalendars()
             }
 
@@ -237,6 +339,9 @@ class MainActivity : ComponentActivity() {
                         onOpenNotifSettings = { openNotificationListenerSettings() },
                         onOpenAppDetails = { appsRepo.openAppInfo(packageName) },
                         onOpenHomeSettings = { openDefaultHomeSettings() },
+                        onOpenOutlook = { openOutlookApp() },
+                        onAddIcsFeed = { name, url -> addIcsFeed(name, url) },
+                        onRemoveIcsFeed = { id -> removeIcsFeed(id) },
                         onFinish = {
                             settingsStore.update { it.copy(wizardDone = true) }
                             screen = Screen.HOME
@@ -259,21 +364,10 @@ class MainActivity : ComponentActivity() {
                         ),
                         actions = HomeActions(
                             onOpenDrawer = { screen = Screen.DRAWER },
-                            onSwipeLeftPanel = {
-                                when (settings.leftPanel) {
-                                    LeftPanel.DISCOVER -> appsRepo.openGoogleDiscover()
-                                    LeftPanel.NOTICIAS -> screen = Screen.NEWS
-                                    LeftPanel.NADA -> {}
-                                }
-                            },
+                            onHomeGesture = { action -> executeHomeGesture(action) },
                             onOpenSettings = { screen = Screen.SETTINGS },
                             onOpenClock = { openClockApp() },
                             onOpenCalendar = { openCalendarApp() },
-                            onDoubleTapLock = {
-                                if (!NotifStore.lockScreenNow()) {
-                                    openAccessibilitySettings()
-                                }
-                            },
                             onDismissNotif = { item -> NotifStore.dismiss(item.key) },
                             onReplyNotif = { item, act, txt ->
                                 if (NotifStore.reply(this@MainActivity, act, txt)) {
@@ -312,6 +406,7 @@ class MainActivity : ComponentActivity() {
                         },
                         onOpenAppInfo = { pkg -> appsRepo.openAppInfo(pkg) },
                         onOpenWizardFavorites = { screen = Screen.WIZARD },
+                        onDrawerGesture = { action -> executeDrawerGesture(action) },
                         onClose = { screen = Screen.HOME }
                     )
                 }
@@ -353,6 +448,9 @@ class MainActivity : ComponentActivity() {
                             },
                             onOpenAccessibilitySettings = { openAccessibilitySettings() },
                             onOpenHomeSettings = { openDefaultHomeSettings() },
+                            onOpenOutlook = { openOutlookApp() },
+                            onAddIcsFeed = { name, url -> addIcsFeed(name, url) },
+                            onRemoveIcsFeed = { id -> removeIcsFeed(id) },
                             onBack = { screen = Screen.HOME }
                         )
                     )
@@ -403,6 +501,20 @@ class MainActivity : ComponentActivity() {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         } catch (_: Throwable) {
+        }
+    }
+
+    private fun openCameraApp() {
+        try {
+            startActivity(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun openOutlookApp() {
+        val launched = (application as LinhaApp).appsRepo.launchPackage("com.microsoft.office.outlook")
+        if (!launched) {
+            openUrl("https://play.google.com/store/apps/details?id=com.microsoft.office.outlook")
         }
     }
 }

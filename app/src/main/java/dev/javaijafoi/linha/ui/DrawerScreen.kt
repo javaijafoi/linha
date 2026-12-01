@@ -6,6 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,6 +59,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -66,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.javaijafoi.linha.data.AppEntry
 import dev.javaijafoi.linha.data.DrawerFormat
+import dev.javaijafoi.linha.data.DrawerGestureAction
 import dev.javaijafoi.linha.data.DrawerTab
 import dev.javaijafoi.linha.data.LauncherSettings
 import dev.javaijafoi.linha.data.normalizeSearchText
@@ -80,6 +84,7 @@ fun DrawerScreen(
     onToggleFavorite: (String) -> Unit,
     onOpenAppInfo: (String) -> Unit,
     onOpenWizardFavorites: () -> Unit,
+    onDrawerGesture: (DrawerGestureAction) -> Unit,
     onClose: () -> Unit
 ) {
     val pal = paletteFor(settings)
@@ -111,20 +116,73 @@ fun DrawerScreen(
         }
     }
 
+    fun triggerDrawerAction(action: DrawerGestureAction) {
+        if (action == DrawerGestureAction.BUSCA) {
+            try {
+                focusRequester.requestFocus()
+            } catch (_: Throwable) {
+            }
+        } else {
+            onDrawerGesture(action)
+        }
+    }
+
+    val bodyHorizontalModifier = if (!settings.drawerSwipeSwitchesTabs) {
+        Modifier.pointerInput(settings.drawerSwipeLeft, settings.drawerSwipeRight) {
+            var dx = 0f
+            detectHorizontalDragGestures(
+                onDragStart = { dx = 0f },
+                onHorizontalDrag = { _, dragAmount -> dx += dragAmount },
+                onDragEnd = {
+                    when {
+                        dx < -110f -> triggerDrawerAction(settings.drawerSwipeLeft)
+                        dx > 110f -> triggerDrawerAction(settings.drawerSwipeRight)
+                    }
+                }
+            )
+        }
+    } else {
+        Modifier
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(pal.backgroundBrush)
+            .then(bodyHorizontalModifier)
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
             .padding(horizontal = 18.dp, vertical = 12.dp)
     ) {
-        // Search bar
+        // Search bar (supports swipe down / left / right gestures)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
+                .pointerInput(settings.drawerSwipeDown, settings.drawerSwipeLeft, settings.drawerSwipeRight) {
+                    var dy = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { dy = 0f },
+                        onVerticalDrag = { _, dragAmount -> dy += dragAmount },
+                        onDragEnd = {
+                            if (dy > 70f) triggerDrawerAction(settings.drawerSwipeDown)
+                        }
+                    )
+                }
+                .pointerInput(settings.drawerSwipeLeft, settings.drawerSwipeRight) {
+                    var dx = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { dx = 0f },
+                        onHorizontalDrag = { _, dragAmount -> dx += dragAmount },
+                        onDragEnd = {
+                            when {
+                                dx < -110f -> triggerDrawerAction(settings.drawerSwipeLeft)
+                                dx > 110f -> triggerDrawerAction(settings.drawerSwipeRight)
+                            }
+                        }
+                    )
+                }
                 .clip(RoundedCornerShape(16.dp))
                 .border(1.dp, pal.line, RoundedCornerShape(16.dp))
                 .padding(horizontal = 14.dp, vertical = 11.dp)
@@ -236,6 +294,7 @@ fun DrawerScreen(
 
             HorizontalPager(
                 state = pagerState,
+                userScrollEnabled = settings.drawerSwipeSwitchesTabs,
                 modifier = Modifier.weight(1f).fillMaxWidth()
             ) { page ->
                 when (tabs[page]) {

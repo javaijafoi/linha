@@ -4,6 +4,8 @@ import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
 
 enum class Accent(val key: String, val label: String, val hex: Long) {
     LARANJA("laranja", "Laranja", 0xFFFF8A3D),
@@ -155,6 +157,44 @@ enum class LeftPanel(val key: String, val label: String) {
     }
 }
 
+enum class HomeGestureAction(val key: String, val label: String) {
+    NADA("nada", "Nada"),
+    GAVETA("gaveta", "Gaveta de apps"),
+    DISCOVER("discover", "Google (Discover)"),
+    NOTICIAS("noticias", "Notícias"),
+    NOTIFICACOES("notificacoes", "Notificações"),
+    AJUSTES("ajustes", "Ajustes"),
+    TRAVAR("travar", "Apagar tela"),
+    CAMERA("camera", "Câmera");
+
+    companion object {
+        fun fromKey(k: String?, fallback: HomeGestureAction = NADA) =
+            entries.firstOrNull { it.key == k } ?: fallback
+    }
+}
+
+enum class DrawerGestureAction(val key: String, val label: String) {
+    NADA("nada", "Nada"),
+    FECHAR("fechar", "Voltar à home"),
+    BUSCA("busca", "Focar busca"),
+    DISCOVER("discover", "Google (Discover)"),
+    NOTICIAS("noticias", "Notícias"),
+    AJUSTES("ajustes", "Ajustes");
+
+    companion object {
+        fun fromKey(k: String?, fallback: DrawerGestureAction = NADA) =
+            entries.firstOrNull { it.key == k } ?: fallback
+    }
+}
+
+data class IcsFeed(
+    val id: Long,
+    val name: String,
+    val url: String,
+    val color: Int = 0xFF0078D4.toInt(),
+    val enabled: Boolean = true
+)
+
 data class LauncherSettings(
     val accent: Accent = Accent.LARANJA,
     val bg: Bg = Bg.PRETO,
@@ -175,12 +215,22 @@ data class LauncherSettings(
     val openKeyboardOnDrawer: Boolean = false,
     val leftPanel: LeftPanel = LeftPanel.DISCOVER,
     val doubleTapLock: Boolean = true,
+    val homeSwipeLeft: HomeGestureAction = HomeGestureAction.DISCOVER,
+    val homeSwipeRight: HomeGestureAction = HomeGestureAction.NOTICIAS,
+    val homeSwipeUp: HomeGestureAction = HomeGestureAction.GAVETA,
+    val homeSwipeDown: HomeGestureAction = HomeGestureAction.NOTIFICACOES,
+    val homeDoubleTap: HomeGestureAction = HomeGestureAction.TRAVAR,
+    val drawerSwipeDown: DrawerGestureAction = DrawerGestureAction.FECHAR,
+    val drawerSwipeLeft: DrawerGestureAction = DrawerGestureAction.DISCOVER,
+    val drawerSwipeRight: DrawerGestureAction = DrawerGestureAction.FECHAR,
+    val drawerSwipeSwitchesTabs: Boolean = true,
     val wizardDone: Boolean = false,
     val favoritePackages: List<String> = emptyList(),
     val selectedCalendarIds: Set<Long> = emptySet(),
     val calendarFilterConfigured: Boolean = false,
     val mutedNotifPackages: Set<String> = emptySet(),
-    val enabledNewsSources: Set<String> = DEFAULT_NEWS_SOURCES
+    val enabledNewsSources: Set<String> = DEFAULT_NEWS_SOURCES,
+    val icsFeeds: List<IcsFeed> = emptyList()
 ) {
     companion object {
         val DEFAULT_NEWS_SOURCES = setOf("g1", "tecnoblog", "folha")
@@ -201,6 +251,9 @@ class SettingsStore(context: Context) {
         val muted = prefs.getStringSet("muted_notif_packages", emptySet()) ?: emptySet()
         val news = prefs.getStringSet("enabled_news_sources", LauncherSettings.DEFAULT_NEWS_SOURCES)
             ?: LauncherSettings.DEFAULT_NEWS_SOURCES
+        val doubleTapLegacy = prefs.getBoolean("double_tap_lock", true)
+        val homeDoubleTapDefault = if (doubleTapLegacy) HomeGestureAction.TRAVAR else HomeGestureAction.NADA
+        val feeds = decodeIcsFeeds(prefs.getString("ics_feeds_json", null))
 
         return LauncherSettings(
             accent = Accent.fromKey(prefs.getString("accent", null)),
@@ -221,13 +274,23 @@ class SettingsStore(context: Context) {
             defaultDrawerTab = DrawerTab.fromKey(prefs.getString("default_drawer_tab", null)),
             openKeyboardOnDrawer = prefs.getBoolean("open_keyboard_drawer", false),
             leftPanel = LeftPanel.fromKey(prefs.getString("left_panel", null)),
-            doubleTapLock = prefs.getBoolean("double_tap_lock", true),
+            doubleTapLock = doubleTapLegacy,
+            homeSwipeLeft = HomeGestureAction.fromKey(prefs.getString("home_swipe_left", null), HomeGestureAction.DISCOVER),
+            homeSwipeRight = HomeGestureAction.fromKey(prefs.getString("home_swipe_right", null), HomeGestureAction.NOTICIAS),
+            homeSwipeUp = HomeGestureAction.fromKey(prefs.getString("home_swipe_up", null), HomeGestureAction.GAVETA),
+            homeSwipeDown = HomeGestureAction.fromKey(prefs.getString("home_swipe_down", null), HomeGestureAction.NOTIFICACOES),
+            homeDoubleTap = HomeGestureAction.fromKey(prefs.getString("home_double_tap", null), homeDoubleTapDefault),
+            drawerSwipeDown = DrawerGestureAction.fromKey(prefs.getString("drawer_swipe_down", null), DrawerGestureAction.FECHAR),
+            drawerSwipeLeft = DrawerGestureAction.fromKey(prefs.getString("drawer_swipe_left", null), DrawerGestureAction.DISCOVER),
+            drawerSwipeRight = DrawerGestureAction.fromKey(prefs.getString("drawer_swipe_right", null), DrawerGestureAction.FECHAR),
+            drawerSwipeSwitchesTabs = prefs.getBoolean("drawer_swipe_switches_tabs", true),
             wizardDone = prefs.getBoolean("wizard_done", false),
             favoritePackages = favs,
             selectedCalendarIds = calIds,
             calendarFilterConfigured = prefs.getBoolean("calendar_filter_configured", false),
             mutedNotifPackages = muted.toSet(),
-            enabledNewsSources = news.toSet()
+            enabledNewsSources = news.toSet(),
+            icsFeeds = feeds
         )
     }
 
@@ -245,7 +308,8 @@ class SettingsStore(context: Context) {
                 selectedCalendarIds = cur.selectedCalendarIds,
                 calendarFilterConfigured = cur.calendarFilterConfigured,
                 mutedNotifPackages = cur.mutedNotifPackages,
-                enabledNewsSources = cur.enabledNewsSources
+                enabledNewsSources = cur.enabledNewsSources,
+                icsFeeds = cur.icsFeeds
             )
         }
     }
@@ -270,13 +334,65 @@ class SettingsStore(context: Context) {
             .putString("default_drawer_tab", s.defaultDrawerTab.key)
             .putBoolean("open_keyboard_drawer", s.openKeyboardOnDrawer)
             .putString("left_panel", s.leftPanel.key)
-            .putBoolean("double_tap_lock", s.doubleTapLock)
+            .putBoolean("double_tap_lock", s.homeDoubleTap == HomeGestureAction.TRAVAR)
+            .putString("home_swipe_left", s.homeSwipeLeft.key)
+            .putString("home_swipe_right", s.homeSwipeRight.key)
+            .putString("home_swipe_up", s.homeSwipeUp.key)
+            .putString("home_swipe_down", s.homeSwipeDown.key)
+            .putString("home_double_tap", s.homeDoubleTap.key)
+            .putString("drawer_swipe_down", s.drawerSwipeDown.key)
+            .putString("drawer_swipe_left", s.drawerSwipeLeft.key)
+            .putString("drawer_swipe_right", s.drawerSwipeRight.key)
+            .putBoolean("drawer_swipe_switches_tabs", s.drawerSwipeSwitchesTabs)
             .putBoolean("wizard_done", s.wizardDone)
             .putString("favorite_packages", s.favoritePackages.joinToString(","))
             .putStringSet("selected_calendar_ids", s.selectedCalendarIds.map { it.toString() }.toSet())
             .putBoolean("calendar_filter_configured", s.calendarFilterConfigured)
             .putStringSet("muted_notif_packages", s.mutedNotifPackages)
             .putStringSet("enabled_news_sources", s.enabledNewsSources)
+            .putString("ics_feeds_json", encodeIcsFeeds(s.icsFeeds))
             .apply()
+    }
+
+    private fun decodeIcsFeeds(raw: String?): List<IcsFeed> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optLong("id", 0L)
+                    val name = obj.optString("name", "").trim()
+                    val url = obj.optString("url", "").trim()
+                    if (id == 0L || name.isEmpty() || url.isEmpty()) continue
+                    add(
+                        IcsFeed(
+                            id = id,
+                            name = name,
+                            url = url,
+                            color = obj.optInt("color", 0xFF0078D4.toInt()),
+                            enabled = obj.optBoolean("enabled", true)
+                        )
+                    )
+                }
+            }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    private fun encodeIcsFeeds(feeds: List<IcsFeed>): String {
+        val arr = JSONArray()
+        for (f in feeds) {
+            arr.put(
+                JSONObject()
+                    .put("id", f.id)
+                    .put("name", f.name)
+                    .put("url", f.url)
+                    .put("color", f.color)
+                    .put("enabled", f.enabled)
+            )
+        }
+        return arr.toString()
     }
 }

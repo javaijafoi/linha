@@ -2,8 +2,10 @@
 
 Launcher minimalista para o Poco X6 (HyperOS, Android 15/16). Kotlin + Jetpack Compose, `minSdk 29`, `targetSdk 35`.
 
-## O que tem (v0.2.1)
+## O que tem (v0.3.0)
+- **Gestos configuráveis na Home e na Gaveta**: defina o que cada direção faz (ex.: arrastar da direita para a esquerda abre o Google/Discover, para baixo abre notificações, toque duplo apaga a tela).
 - **Assistente de configuração inicial (Wizard)**: escolha cores/fundo, marque seus **apps favoritos**, selecione **quais agendas** exibir com **prévia ao vivo dos próximos 14 dias** e siga o guia do HyperOS.
+- **Agenda Microsoft / Outlook**: sincronize via app Outlook ou cole um link `.ics` (Outlook web / Microsoft 365) com suporte a fusos Windows e recorrências.
 - **Home em linha do tempo**: notificações anteriores acima do `agora`, depois eventos da agenda selecionada, avisos de clima e o próximo alarme. Amanhã aparece à noite (ou sempre, se escolhido).
 - **Clima via Open-Meteo** (sem conta), com localização aproximada ou São Paulo como padrão.
 - **Notificações**: tocar expande (responder, abrir, silenciar app, dispensar), deslizar para a esquerda dispensa.
@@ -25,6 +27,7 @@ echo "sdk.dir=$ANDROID_HOME" > local.properties
 - `data/Settings.kt` — todas as opções e persistência
 - `data/Apps.kt` — lista de apps, contagem de aberturas, busca
 - `data/Sources.kt` — agendas (`CalendarContract`), alarme, clima (Open-Meteo), notícias (RSS)
+- `data/IcsParser.kt` — parser ICS (Microsoft/Outlook webcal, fusos Windows, RRULE/EXDATE)
 - `data/Notifs.kt` — leitura de notificações (`NotificationListenerService`), serviço de bloqueio (`AccessibilityService`)
 - `ui/Timeline.kt` — regras da linha do tempo
 - `ui/WizardScreen.kt` — assistente de configuração inicial

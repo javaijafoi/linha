@@ -113,6 +113,7 @@ class AppsRepo(private val context: Context) {
 
         val entries = activities
             .filter { it.componentName.packageName != myPkg }
+            .sortedBy { if (it.componentName.className.contains("VoiceSearch", ignoreCase = true)) 1 else 0 }
             .distinctBy { it.componentName.packageName }
             .map { info ->
                 val pkg = info.componentName.packageName
@@ -196,8 +197,36 @@ class AppsRepo(private val context: Context) {
     }
 
     fun openGoogleDiscover(): Boolean {
+        val googlePkg = "com.google.android.googlequicksearchbox"
+        try {
+            val activities = launcherApps?.getActivityList(googlePkg, Process.myUserHandle()).orEmpty()
+            val chosen = activities.firstOrNull {
+                val cls = it.componentName.className
+                !cls.contains("VoiceSearch", ignoreCase = true) && cls.endsWith(".SearchActivity")
+            } ?: activities.firstOrNull { !it.componentName.className.contains("VoiceSearch", ignoreCase = true) }
+            if (chosen != null) {
+                val intent = Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_LAUNCHER)
+                    component = chosen.componentName
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+                return true
+            }
+        } catch (_: Throwable) {
+        }
+        try {
+            val intent = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+                component = ComponentName(googlePkg, "$googlePkg.SearchActivity")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            return true
+        } catch (_: Throwable) {
+        }
         val candidates = listOf(
-            "com.google.android.googlequicksearchbox",
+            googlePkg,
             "com.google.android.apps.searchlite"
         )
         for (pkg in candidates) {

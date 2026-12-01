@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import dev.javaijafoi.linha.data.Accent
 import dev.javaijafoi.linha.data.AppEntry
 import dev.javaijafoi.linha.data.Bg
+import dev.javaijafoi.linha.data.CalEvent
 import dev.javaijafoi.linha.data.CalendarAccount
 import dev.javaijafoi.linha.data.LauncherSettings
 import dev.javaijafoi.linha.data.normalizeSearchText
@@ -58,6 +59,8 @@ fun WizardScreen(
     settings: LauncherSettings,
     apps: List<AppEntry>,
     calendars: List<CalendarAccount>,
+    previewEvents: List<CalEvent>,
+    nowMs: Long,
     hasCalendarPerm: Boolean,
     hasLocationPerm: Boolean,
     hasNotifAccess: Boolean,
@@ -354,64 +357,38 @@ fun WizardScreen(
                                 fontSize = 14.sp
                             )
                         } else {
-                            LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(calendars, key = { it.id }) { cal ->
-                                    val selected = if (settings.calendarFilterConfigured) {
-                                        cal.id in settings.selectedCalendarIds
-                                    } else {
-                                        cal.visible
-                                    }
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(pal.cardBg)
-                                            .border(1.dp, if (selected) pal.accent.copy(alpha = 0.5f) else pal.line, RoundedCornerShape(12.dp))
-                                            .clickable {
-                                                onUpdateSettings { cur ->
-                                                    val base = if (cur.calendarFilterConfigured) {
-                                                        cur.selectedCalendarIds
-                                                    } else {
-                                                        calendars.filter { it.visible }.map { it.id }.toSet()
-                                                    }
-                                                    val next = if (cal.id in base) base - cal.id else base + cal.id
-                                                    cur.copy(
-                                                        selectedCalendarIds = next,
-                                                        calendarFilterConfigured = true
-                                                    )
-                                                }
-                                            }
-                                            .padding(12.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(12.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(cal.color))
+                            CalendarPickerSection(
+                                calendars = calendars,
+                                previewEvents = previewEvents,
+                                selectedIds = settings.selectedCalendarIds,
+                                filterConfigured = settings.calendarFilterConfigured,
+                                pal = pal,
+                                nowMs = nowMs,
+                                onToggleCalendar = { cal ->
+                                    onUpdateSettings { cur ->
+                                        val base = if (cur.calendarFilterConfigured) {
+                                            cur.selectedCalendarIds
+                                        } else {
+                                            calendars.filter { it.visible }.map { it.id }.toSet()
+                                        }
+                                        val next = if (cal.id in base) base - cal.id else base + cal.id
+                                        cur.copy(
+                                            selectedCalendarIds = next,
+                                            calendarFilterConfigured = true
                                         )
-                                        Spacer(Modifier.width(10.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(cal.displayName, color = pal.ink, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
-                                            if (cal.accountName.isNotBlank()) {
-                                                Text(cal.accountName, color = pal.muted, fontSize = 12.sp)
-                                            }
-                                        }
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier
-                                                .size(22.dp)
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(if (selected) pal.accent else Color.Transparent)
-                                                .border(1.dp, if (selected) pal.accent else pal.line, RoundedCornerShape(6.dp))
-                                        ) {
-                                            if (selected) {
-                                                Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.Black, modifier = Modifier.size(15.dp))
-                                            }
-                                        }
                                     }
-                                }
-                            }
+                                },
+                                onSelectIds = { ids ->
+                                    onUpdateSettings { cur ->
+                                        cur.copy(
+                                            selectedCalendarIds = ids,
+                                            calendarFilterConfigured = true
+                                        )
+                                    }
+                                },
+                                scrollable = true,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
                 }
@@ -464,7 +441,7 @@ fun WizardScreen(
                                             Text("Dica para Poco / HyperOS", color = pal.accent, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                                         }
                                         Text(
-                                            text = "Se o sistema disser que a opção está restrita: abra Informações do app, toque no menu ⋮ no topo direito, escolha “Permitir configurações restritas” e depois volte para ativar.",
+                                            text = "No HyperOS/Poco: 1) toque em “Ativar notificações” acima e tente ligar o Linha uma vez para disparar o aviso; 2) toque em “Abrir Info do App”, role até o fim da tela (ou menu ⋮) e toque em “Permitir configurações restritas”; 3) volte e ligue a chave.",
                                             color = pal.ink,
                                             fontSize = 12.5.sp,
                                             lineHeight = 18.sp

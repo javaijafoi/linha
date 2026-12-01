@@ -39,6 +39,7 @@ import dev.javaijafoi.linha.data.NotifStore
 import dev.javaijafoi.linha.data.Weather
 import dev.javaijafoi.linha.data.hasCalendarPermission
 import dev.javaijafoi.linha.data.hasLocationPermission
+import dev.javaijafoi.linha.data.loadCalendarPreviewEvents
 import dev.javaijafoi.linha.data.loadCalendars
 import dev.javaijafoi.linha.data.loadEvents
 import dev.javaijafoi.linha.data.loadNews
@@ -95,6 +96,7 @@ class MainActivity : ComponentActivity() {
             var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
             var calendars by remember { mutableStateOf<List<CalendarAccount>>(emptyList()) }
             var events by remember { mutableStateOf<List<CalEvent>>(emptyList()) }
+            var previewEvents by remember { mutableStateOf<List<CalEvent>>(emptyList()) }
             var weather by remember { mutableStateOf<Weather?>(null) }
             var alarm by remember { mutableStateOf<AlarmInfo?>(null) }
             var news by remember { mutableStateOf<List<News>>(emptyList()) }
@@ -116,9 +118,11 @@ class MainActivity : ComponentActivity() {
                             settings.selectedCalendarIds,
                             settings.calendarFilterConfigured
                         )
+                        previewEvents = loadCalendarPreviewEvents(this@MainActivity, 14)
                     } else {
                         calendars = emptyList()
                         events = emptyList()
+                        previewEvents = emptyList()
                     }
                 }
             }
@@ -218,6 +222,8 @@ class MainActivity : ComponentActivity() {
                         settings = settings,
                         apps = apps,
                         calendars = calendars,
+                        previewEvents = previewEvents,
+                        nowMs = nowMs,
                         hasCalendarPerm = hasCalPerm,
                         hasLocationPerm = hasLocPerm,
                         hasNotifAccess = hasNotifAccess,
@@ -327,6 +333,8 @@ class MainActivity : ComponentActivity() {
                         settings = settings,
                         apps = apps,
                         calendars = calendars,
+                        previewEvents = previewEvents,
+                        nowMs = nowMs,
                         hasNotifAccess = hasNotifAccess,
                         hasCalendarPerm = hasCalPerm,
                         hasLocationPerm = hasLocPerm,

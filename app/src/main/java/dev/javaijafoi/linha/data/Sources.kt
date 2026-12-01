@@ -161,6 +161,36 @@ suspend fun loadEvents(
     cal.add(Calendar.DAY_OF_YEAR, 2)
     val endMs = cal.timeInMillis
 
+    queryInstances(context, startMs, endMs) { calId, visible ->
+        if (calendarFilterConfigured) calId in selectedCalendarIds else visible
+    }
+}
+
+suspend fun loadCalendarPreviewEvents(
+    context: Context,
+    daysAhead: Int = 14
+): List<CalEvent> = withContext(Dispatchers.IO) {
+    if (!hasCalendarPermission(context)) return@withContext emptyList()
+    val cal = Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+    val startMs = cal.timeInMillis
+    cal.add(Calendar.DAY_OF_YEAR, daysAhead)
+    val endMs = cal.timeInMillis
+
+    queryInstances(context, startMs, endMs) { _, _ -> true }
+        .distinctBy { Triple(it.calendarId, it.id, it.startMs) }
+}
+
+private fun queryInstances(
+    context: Context,
+    startMs: Long,
+    endMs: Long,
+    allowCalendar: (Long, Boolean) -> Boolean
+): List<CalEvent> {
     val builder = CalendarContract.Instances.CONTENT_URI.buildUpon()
     ContentUris.appendId(builder, startMs)
     ContentUris.appendId(builder, endMs)
@@ -190,12 +220,7 @@ suspend fun loadEvents(
             while (c.moveToNext()) {
                 val calId = c.getLong(1)
                 val visible = c.getInt(9) == 1
-                val allowed = if (calendarFilterConfigured) {
-                    calId in selectedCalendarIds
-                } else {
-                    visible
-                }
-                if (!allowed) continue
+                if (!allowCalendar(calId, visible)) continue
 
                 val title = c.getString(2)?.takeIf { it.isNotBlank() } ?: continue
                 val begin = c.getLong(3)
@@ -220,7 +245,7 @@ suspend fun loadEvents(
         }
     } catch (_: Throwable) {
     }
-    events
+    return events
 }
 
 fun loadNextAlarm(context: Context): AlarmInfo? {

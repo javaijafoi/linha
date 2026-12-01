@@ -2,8 +2,8 @@
 
 Launcher minimalista para o Poco X6 (HyperOS, Android 15/16). Kotlin + Jetpack Compose, `minSdk 29`, `targetSdk 35`.
 
-## O que tem (v0.2.0)
-- **Assistente de configuração inicial (Wizard)**: escolha cores/fundo, marque seus **apps favoritos**, selecione exatamente **quais agendas** exibir e siga o atalho para liberar notificações no HyperOS.
+## O que tem (v0.2.1)
+- **Assistente de configuração inicial (Wizard)**: escolha cores/fundo, marque seus **apps favoritos**, selecione **quais agendas** exibir com **prévia ao vivo dos próximos 14 dias** e siga o guia do HyperOS.
 - **Home em linha do tempo**: notificações anteriores acima do `agora`, depois eventos da agenda selecionada, avisos de clima e o próximo alarme. Amanhã aparece à noite (ou sempre, se escolhido).
 - **Clima via Open-Meteo** (sem conta), com localização aproximada ou São Paulo como padrão.
 - **Notificações**: tocar expande (responder, abrir, silenciar app, dispensar), deslizar para a esquerda dispensa.
@@ -28,5 +28,6 @@ echo "sdk.dir=$ANDROID_HOME" > local.properties
 - `data/Notifs.kt` — leitura de notificações (`NotificationListenerService`), serviço de bloqueio (`AccessibilityService`)
 - `ui/Timeline.kt` — regras da linha do tempo
 - `ui/WizardScreen.kt` — assistente de configuração inicial
+- `ui/CalendarPicker.kt` — seletor de agendas com prévia ao vivo dos próximos 14 dias
 - `ui/HomeScreen.kt`, `ui/DrawerScreen.kt`, `ui/NewsScreen.kt`, `ui/SettingsScreen.kt`
 - `Configurador da home.html` — protótipo interativo web usado como referência visual

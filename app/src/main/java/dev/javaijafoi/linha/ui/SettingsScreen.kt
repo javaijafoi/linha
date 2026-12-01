@@ -38,6 +38,7 @@ import dev.javaijafoi.linha.data.ALL_NEWS_SOURCES
 import dev.javaijafoi.linha.data.Accent
 import dev.javaijafoi.linha.data.AppEntry
 import dev.javaijafoi.linha.data.Bg
+import dev.javaijafoi.linha.data.CalEvent
 import dev.javaijafoi.linha.data.CalendarAccount
 import dev.javaijafoi.linha.data.ClockPos
 import dev.javaijafoi.linha.data.ClockSize
@@ -72,6 +73,8 @@ fun SettingsScreen(
     settings: LauncherSettings,
     apps: List<AppEntry>,
     calendars: List<CalendarAccount>,
+    previewEvents: List<CalEvent>,
+    nowMs: Long,
     hasNotifAccess: Boolean,
     hasCalendarPerm: Boolean,
     hasLocationPerm: Boolean,
@@ -257,52 +260,31 @@ fun SettingsScreen(
                     } else if (calendars.isEmpty()) {
                         Text("Nenhuma agenda encontrada no aparelho.", color = pal.muted, fontSize = 13.sp)
                     } else {
-                        calendars.forEach { cal ->
-                            val selected = if (settings.calendarFilterConfigured) {
-                                cal.id in settings.selectedCalendarIds
-                            } else {
-                                cal.visible
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        actions.onUpdate { cur ->
-                                            val base = if (cur.calendarFilterConfigured) {
-                                                cur.selectedCalendarIds
-                                            } else {
-                                                calendars.filter { it.visible }.map { it.id }.toSet()
-                                            }
-                                            val next = if (cal.id in base) base - cal.id else base + cal.id
-                                            cur.copy(selectedCalendarIds = next, calendarFilterConfigured = true)
-                                        }
+                        CalendarPickerSection(
+                            calendars = calendars,
+                            previewEvents = previewEvents,
+                            selectedIds = settings.selectedCalendarIds,
+                            filterConfigured = settings.calendarFilterConfigured,
+                            pal = pal,
+                            nowMs = nowMs,
+                            onToggleCalendar = { cal ->
+                                actions.onUpdate { cur ->
+                                    val base = if (cur.calendarFilterConfigured) {
+                                        cur.selectedCalendarIds
+                                    } else {
+                                        calendars.filter { it.visible }.map { it.id }.toSet()
                                     }
-                                    .padding(vertical = 6.dp)
-                            ) {
-                                Box(Modifier.size(10.dp).clip(CircleShape).background(Color(cal.color)))
-                                Spacer(Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(cal.displayName, color = pal.ink, fontSize = 13.5.sp)
-                                    if (cal.accountName.isNotBlank()) {
-                                        Text(cal.accountName, color = pal.muted, fontSize = 11.5.sp)
-                                    }
+                                    val next = if (cal.id in base) base - cal.id else base + cal.id
+                                    cur.copy(selectedCalendarIds = next, calendarFilterConfigured = true)
                                 }
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .clip(RoundedCornerShape(5.dp))
-                                        .background(if (selected) pal.accent else Color.Transparent)
-                                        .border(1.dp, if (selected) pal.accent else lineUi, RoundedCornerShape(5.dp))
-                                ) {
-                                    if (selected) {
-                                        Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.Black, modifier = Modifier.size(14.dp))
-                                    }
+                            },
+                            onSelectIds = { ids ->
+                                actions.onUpdate { cur ->
+                                    cur.copy(selectedCalendarIds = ids, calendarFilterConfigured = true)
                                 }
-                            }
-                        }
+                            },
+                            scrollable = false
+                        )
                     }
                 }
             }
@@ -311,7 +293,7 @@ fun SettingsScreen(
                 SettingGroup("Permissões e HyperOS", cardUi, lineUi, pal) {
                     PermissionRow(
                         title = "Acesso às notificações",
-                        subtitle = if (hasNotifAccess) "Ativo" else "No Poco: Info do App > ⋮ > Permitir configurações restritas",
+                        subtitle = if (hasNotifAccess) "Ativo" else "Tente ativar 1x; depois libere no rodapé de Info do App",
                         button = if (hasNotifAccess) "Ativo" else "Ativar",
                         pal = pal,
                         active = hasNotifAccess,
@@ -320,7 +302,7 @@ fun SettingsScreen(
                     if (!hasNotifAccess) {
                         PermissionRow(
                             title = "Configurações restritas (Poco/HyperOS)",
-                            subtitle = "Toque no ⋮ no canto superior direito da tela seguinte",
+                            subtitle = "Role até o fim da tela de Info do App (ou menu ⋮) > Permitir configurações restritas",
                             button = "Info do App",
                             pal = pal,
                             active = false,

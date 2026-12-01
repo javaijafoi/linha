@@ -2,6 +2,7 @@ package dev.javaijafoi.linha.ui
 
 import dev.javaijafoi.linha.data.AlarmInfo
 import dev.javaijafoi.linha.data.CalEvent
+import dev.javaijafoi.linha.data.CalendarAccount
 import dev.javaijafoi.linha.data.LauncherSettings
 import dev.javaijafoi.linha.data.NotifItem
 import dev.javaijafoi.linha.data.TomorrowMode
@@ -141,5 +142,35 @@ class TimelineTest {
         )
         assertTrue(nightNoite.showTomorrowFull)
         assertEquals(2, nightNoite.tomorrowEntries.size)
+    }
+
+    @Test
+    fun sortCalendarsForPickerPutsCalendarsWithEventsFirst() {
+        val cals = listOf(
+            CalendarAccount(1L, "Feriados", "feriados@local", "LOCAL", 0, visible = true, isPrimary = false),
+            CalendarAccount(2L, "Principal Vazia", "p@local", "LOCAL", 0, visible = true, isPrimary = true),
+            CalendarAccount(3L, "Trabalho", "t@local", "LOCAL", 0, visible = true, isPrimary = false),
+            CalendarAccount(4L, "Pessoal", "pe@local", "LOCAL", 0, visible = true, isPrimary = false)
+        )
+        val events = listOf(
+            CalEvent(10L, 4L, "Dentista", calAt(10, 0), calAt(11, 0), false, "", "Pessoal", 0),
+            CalEvent(11L, 3L, "Daily", calAt(11, 0), calAt(11, 30), false, "", "Trabalho", 0),
+            CalEvent(12L, 3L, "Review", calAt(15, 0), calAt(16, 0), false, "", "Trabalho", 0)
+        )
+
+        val sorted = sortCalendarsForPicker(cals, events)
+
+        assertEquals(listOf(3L, 4L, 2L, 1L), sorted.map { it.id })
+    }
+
+    @Test
+    fun formatPreviewWhenFormatsTodayTomorrowAndLaterDays() {
+        val now = calAt(10, 0)
+        assertEquals("Hoje 15:30", formatPreviewWhen(now, calAt(15, 30), allDay = false))
+        assertEquals("Hoje · dia todo", formatPreviewWhen(now, calAt(0, 0), allDay = true))
+        assertEquals("Amanhã 09:00", formatPreviewWhen(now, calAt(9, 0, addDays = 1), allDay = false))
+        assertEquals("Amanhã · dia todo", formatPreviewWhen(now, calAt(0, 0, addDays = 1), allDay = true))
+        val later = formatPreviewWhen(now, calAt(14, 15, addDays = 3), allDay = false)
+        assertTrue(later.contains("14:15"))
     }
 }

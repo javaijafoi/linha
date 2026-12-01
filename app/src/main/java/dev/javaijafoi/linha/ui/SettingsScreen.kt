@@ -228,19 +228,19 @@ fun SettingsScreen(
 
             item {
                 SettingGroup("Gestos na Home", cardUi, lineUi, pal) {
-                    OptionRow("Direita → Esquerda", HomeGestureAction.entries, settings.homeSwipeLeft, pal, label = { it.label }) { v ->
+                    OptionRow("Direita → Esquerda", HomeGestureAction.available, settings.homeSwipeLeft, pal, label = { it.label }) { v ->
                         actions.onUpdate { it.copy(homeSwipeLeft = v) }
                     }
-                    OptionRow("Esquerda → Direita", HomeGestureAction.entries, settings.homeSwipeRight, pal, label = { it.label }) { v ->
+                    OptionRow("Esquerda → Direita", HomeGestureAction.available, settings.homeSwipeRight, pal, label = { it.label }) { v ->
                         actions.onUpdate { it.copy(homeSwipeRight = v) }
                     }
-                    OptionRow("Para cima (rodapé/tela)", HomeGestureAction.entries, settings.homeSwipeUp, pal, label = { it.label }) { v ->
+                    OptionRow("Para cima (rodapé/tela)", HomeGestureAction.available, settings.homeSwipeUp, pal, label = { it.label }) { v ->
                         actions.onUpdate { it.copy(homeSwipeUp = v) }
                     }
-                    OptionRow("Para baixo (topo/tela)", HomeGestureAction.entries, settings.homeSwipeDown, pal, label = { it.label }) { v ->
+                    OptionRow("Para baixo (topo/tela)", HomeGestureAction.available, settings.homeSwipeDown, pal, label = { it.label }) { v ->
                         actions.onUpdate { it.copy(homeSwipeDown = v) }
                     }
-                    OptionRow("Toque duplo", HomeGestureAction.entries, settings.homeDoubleTap, pal, label = { it.label }) { v ->
+                    OptionRow("Toque duplo", HomeGestureAction.available, settings.homeDoubleTap, pal, label = { it.label }) { v ->
                         actions.onUpdate { it.copy(homeDoubleTap = v, doubleTapLock = v == HomeGestureAction.TRAVAR) }
                     }
                     if (settings.homeSwipeLeft == HomeGestureAction.NOTICIAS || settings.homeSwipeRight == HomeGestureAction.NOTICIAS) {
@@ -366,7 +366,7 @@ fun SettingsScreen(
                         active = hasLocationPerm,
                         onClick = actions.onRequestLocationPerm
                     )
-                    PermissionRow(
+                    if (dev.javaijafoi.linha.BuildConfig.HAS_LOCK) PermissionRow(
                         title = "Toque duplo para apagar a tela",
                         subtitle = if (hasLockAccess) "Serviço de acessibilidade ativo" else "Ative nas opções de Acessibilidade",
                         button = if (hasLockAccess) "Ativo" else "Configurar",

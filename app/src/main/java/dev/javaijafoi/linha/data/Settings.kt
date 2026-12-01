@@ -139,7 +139,7 @@ enum class DrawerFormat(val key: String, val label: String) {
 enum class DrawerTab(val key: String, val label: String) {
     FAV("fav", "Favoritos"),
     TOP("top", "Mais abertos"),
-    NEW("new", "Recentes"),
+    NEW("new", "Novos"),
     ALL("all", "Todos");
 
     companion object {
@@ -168,6 +168,10 @@ enum class HomeGestureAction(val key: String, val label: String) {
     CAMERA("camera", "Câmera");
 
     companion object {
+        /** Opções mostradas nos Ajustes; a versão leve não tem o serviço que apaga a tela. */
+        val available: List<HomeGestureAction>
+            get() = if (dev.javaijafoi.linha.BuildConfig.HAS_LOCK) entries else entries.filter { it != TRAVAR }
+
         fun fromKey(k: String?, fallback: HomeGestureAction = NADA) =
             entries.firstOrNull { it.key == k } ?: fallback
     }

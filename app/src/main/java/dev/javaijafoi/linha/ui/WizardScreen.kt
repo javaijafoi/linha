@@ -532,7 +532,7 @@ fun WizardScreen(
                         }
                         WizardActionCard(
                             title = "Usar como launcher padrão",
-                            subtitle = "Faz o botão Início / gesto de voltar abrir o Linha automaticamente.",
+                            subtitle = "Faz o botão Início / gesto de início abrir o Linha automaticamente.",
                             buttonLabel = "Escolher app de início",
                             pal = pal,
                             onClick = onOpenHomeSettings

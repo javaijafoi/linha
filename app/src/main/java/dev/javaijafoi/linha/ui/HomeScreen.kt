@@ -7,6 +7,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +53,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
@@ -119,6 +125,13 @@ fun HomeScreen(
         )
     }
     var expandedNotifId by remember { mutableStateOf<String?>(null) }
+    // Gestos lidos depois dos filhos (passo Final), sem consumir, para funcionarem em qualquer
+    // ponto da tela mesmo com a lista rolável por cima. Para cima só vale com a lista no fim,
+    // para baixo só com a lista no topo. Um deslize lateral que um item já usou (dispensar
+    // notificação) não dispara o gesto da home.
+    val listState = rememberLazyListState()
+    val gestureSettings by rememberUpdatedState(settings)
+    val gestureActions by rememberUpdatedState(actions)
 
     Column(
         modifier = Modifier
@@ -134,31 +147,38 @@ fun HomeScreen(
                     }
                 )
             }
-            .pointerInput(settings.homeSwipeLeft, settings.homeSwipeRight) {
-                var dx = 0f
-                detectHorizontalDragGestures(
-                    onDragStart = { dx = 0f },
-                    onHorizontalDrag = { _, dragAmount -> dx += dragAmount },
-                    onDragEnd = {
-                        when {
-                            dx < -110f -> actions.onHomeGesture(settings.homeSwipeLeft)
-                            dx > 110f -> actions.onHomeGesture(settings.homeSwipeRight)
+            .pointerInput(Unit) {
+                val threshold = 110f
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
+                    val atTop = !listState.canScrollBackward
+                    val atEnd = !listState.canScrollForward
+                    var total = Offset.Zero
+                    var done = false
+                    var usedByChild = false
+                    while (true) {
+                        val ev = awaitPointerEvent(PointerEventPass.Final)
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        total += ch.position - ch.previousPosition
+                        if (ch.isConsumed && kotlin.math.abs(total.x) > kotlin.math.abs(total.y)) usedByChild = true
+                        if (!done) {
+                            val st = gestureSettings
+                            val ax = kotlin.math.abs(total.x)
+                            val ay = kotlin.math.abs(total.y)
+                            if (ay > ax * 1.2f) {
+                                if (total.y < -threshold && (atEnd || !listState.canScrollForward)) {
+                                    done = true; gestureActions.onHomeGesture(st.homeSwipeUp)
+                                } else if (total.y > threshold && atTop && !listState.canScrollBackward) {
+                                    done = true; gestureActions.onHomeGesture(st.homeSwipeDown)
+                                }
+                            } else if (!usedByChild && ax > threshold * 1.3f && ay < threshold) {
+                                done = true
+                                gestureActions.onHomeGesture(if (total.x < 0) st.homeSwipeLeft else st.homeSwipeRight)
+                            }
                         }
+                        if (!ch.pressed) break
                     }
-                )
-            }
-            .pointerInput(settings.homeSwipeDown, settings.homeSwipeUp) {
-                var dy = 0f
-                detectVerticalDragGestures(
-                    onDragStart = { dy = 0f },
-                    onVerticalDrag = { _, dragAmount -> dy += dragAmount },
-                    onDragEnd = {
-                        when {
-                            dy > 100f -> actions.onHomeGesture(settings.homeSwipeDown)
-                            dy < -100f -> actions.onHomeGesture(settings.homeSwipeUp)
-                        }
-                    }
-                )
+                }
             }
             .statusBarsPadding()
             .navigationBarsPadding()
@@ -261,6 +281,7 @@ fun HomeScreen(
 
         // Timeline list
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()

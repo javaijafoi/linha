@@ -71,6 +71,13 @@ enum class Screen {
 
 class MainActivity : ComponentActivity() {
     private var permTick by mutableLongStateOf(0L)
+    // Sobe a cada toque no botão Início com o Linha já aberto (gaveta, ajustes, notícias...).
+    private var homeTick by mutableLongStateOf(0L)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) homeTick = System.currentTimeMillis()
+    }
 
     private val permLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -108,6 +115,10 @@ class MainActivity : ComponentActivity() {
             var newsLoading by remember { mutableStateOf(false) }
             var newsUpdatedMs by remember { mutableStateOf<Long?>(null) }
             var resumeTick by remember { mutableLongStateOf(0L) }
+            // Botão Início volta sempre para a home (menos durante o assistente).
+            LaunchedEffect(homeTick) {
+                if (homeTick != 0L && screen != Screen.WIZARD) screen = Screen.HOME
+            }
 
             val hasNotifAccess = remember(resumeTick, permTick) { NotifStore.isListenerEnabled(this) }
             val hasCalPerm = remember(resumeTick, permTick) { hasCalendarPermission(this) }
@@ -210,7 +221,7 @@ class MainActivity : ComponentActivity() {
                     HomeGestureAction.NOTIFICACOES -> NotifStore.expandNotificationShade(this@MainActivity)
                     HomeGestureAction.AJUSTES -> screen = Screen.SETTINGS
                     HomeGestureAction.TRAVAR -> {
-                        if (!NotifStore.lockScreenNow()) {
+                        if (BuildConfig.HAS_LOCK && !NotifStore.lockScreenNow()) {
                             openAccessibilitySettings()
                         }
                     }

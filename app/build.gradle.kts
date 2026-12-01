@@ -12,16 +12,30 @@ android {
         applicationId = "dev.javaijafoi.linha"
         minSdk = 29
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.3.0"
+        versionCode = 5
+        versionName = "0.4.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // Todas as versões saem com a mesma chave (.signing/debug.keystore, fora do git),
+    // para cada APK novo instalar por cima do anterior.
+    val linhaKey = rootProject.file(".signing/debug.keystore")
+    signingConfigs {
+        if (linhaKey.exists()) create("linha") {
+            storeFile = linhaKey
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            // R8 encolhe o APK de dezenas de MB para poucos MB.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = signingConfigs.findByName("linha") ?: signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -41,6 +55,21 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    // "completo": tudo, inclusive o toque duplo que apaga a tela (acessibilidade).
+    // "leve": sem serviço de acessibilidade e sem QUERY_ALL_PACKAGES, para o
+    // HyperOS/Play Protect não bloquear a instalação.
+    flavorDimensions += "perms"
+    productFlavors {
+        create("completo") {
+            dimension = "perms"
+            buildConfigField("boolean", "HAS_LOCK", "true")
+        }
+        create("leve") {
+            dimension = "perms"
+            buildConfigField("boolean", "HAS_LOCK", "false")
+        }
     }
 
     packaging {

@@ -1,13 +1,19 @@
 package dev.javaijafoi.linha.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -51,9 +58,11 @@ fun AgendaDayStrip(
     activeDayKey: String,
     eventDayKeys: Set<String>,
     pal: Pal,
+    hapticsEnabled: Boolean = true,
     onSelectDay: (dayKey: String, dayStartMs: Long) -> Unit,
     onToggleMonth: () -> Unit
 ) {
+    val haptic = rememberHaptic(hapticsEnabled)
     val days = remember(todayStartMs, activeDayKey) {
         val anchorMs = parseDayKeyOrDefault(activeDayKey, todayStartMs)
         val diffDays = ((anchorMs - todayStartMs) / 86_400_000L).toInt().coerceAtLeast(0)
@@ -84,7 +93,35 @@ fun AgendaDayStrip(
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .pointerInput(todayStartMs, activeDayKey) {
+                    var dx = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { dx = 0f },
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            dx += dragAmount
+                        },
+                        onDragEnd = {
+                            val step = when {
+                                dx < -55f -> 7
+                                dx > 55f -> -7
+                                else -> 0
+                            }
+                            if (step != 0) {
+                                val anchorMs = parseDayKeyOrDefault(activeDayKey, todayStartMs)
+                                val cal = Calendar.getInstance().apply {
+                                    timeInMillis = anchorMs
+                                    add(Calendar.DAY_OF_YEAR, step)
+                                }
+                                val targetMs = cal.timeInMillis.coerceAtLeast(todayStartMs)
+                                haptic(HapticKind.TICK)
+                                onSelectDay(dayKeyFor(targetMs), targetMs)
+                            }
+                        }
+                    )
+                },
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             days.forEach { (key, ms, labelPair) ->
@@ -97,9 +134,13 @@ fun AgendaDayStrip(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .weight(1f)
+                        .pressSpringGesture()
                         .clip(RoundedCornerShape(10.dp))
                         .background(if (isActive) Color.White.copy(alpha = 0.09f) else Color.Transparent)
-                        .clickable { onSelectDay(key, ms) }
+                        .clickable {
+                            haptic(HapticKind.TICK)
+                            onSelectDay(key, ms)
+                        }
                         .padding(vertical = 5.dp)
                 ) {
                     Text(
@@ -144,8 +185,12 @@ fun AgendaDayStrip(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(34.dp)
+                .pressSpringGesture()
                 .clip(RoundedCornerShape(10.dp))
-                .clickable { onToggleMonth() }
+                .clickable {
+                    haptic(HapticKind.TICK)
+                    onToggleMonth()
+                }
         ) {
             Icon(
                 imageVector = Icons.Rounded.CalendarMonth,
@@ -166,37 +211,20 @@ fun ExpandableMonthCalendar(
     selectedDayKey: String,
     eventDayKeys: Set<String>,
     pal: Pal,
+    hapticsEnabled: Boolean = true,
     onPrevMonth: () -> Unit,
     onNextMonth: () -> Unit,
     onToday: () -> Unit,
     onSelectDay: (dayKey: String, dayStartMs: Long) -> Unit
 ) {
+    val haptic = rememberHaptic(hapticsEnabled)
     AnimatedVisibility(
         visible = expanded,
         enter = expandVertically() + fadeIn(),
         exit = shrinkVertically() + fadeOut()
     ) {
         val todayKey = remember(todayStartMs) { dayKeyFor(todayStartMs) }
-        val monthTitle = remember(viewYear, viewMonth) {
-            val c = Calendar.getInstance().apply { set(viewYear, viewMonth, 1) }
-            SimpleDateFormat("MMMM yyyy", ptBr).format(c.time)
-        }
-        val cells = remember(viewYear, viewMonth) {
-            val cal = Calendar.getInstance().apply {
-                set(viewYear, viewMonth, 1, 0, 0, 0)
-                set(Calendar.MILLISECOND, 0)
-            }
-            val leadingBlanks = cal.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY
-            val maxDays = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
-            val list = ArrayList<Pair<Int, Long>?>(leadingBlanks + maxDays)
-            repeat(leadingBlanks) { list.add(null) }
-            for (d in 1..maxDays) {
-                cal.set(Calendar.DAY_OF_MONTH, d)
-                list.add(d to cal.timeInMillis)
-            }
-            while (list.size % 7 != 0) list.add(null)
-            list.chunked(7)
-        }
+        val monthOrdinal = viewYear * 12 + viewMonth
 
         Column(
             modifier = Modifier
@@ -205,8 +233,35 @@ fun ExpandableMonthCalendar(
                 .clip(RoundedCornerShape(16.dp))
                 .background(Color(0xFF111215))
                 .border(1.dp, pal.line, RoundedCornerShape(16.dp))
+                .pointerInput(viewYear, viewMonth) {
+                    var dx = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { dx = 0f },
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            dx += dragAmount
+                        },
+                        onDragEnd = {
+                            when {
+                                dx < -60f -> {
+                                    haptic(HapticKind.TICK)
+                                    onNextMonth()
+                                }
+                                dx > 60f -> {
+                                    haptic(HapticKind.TICK)
+                                    onPrevMonth()
+                                }
+                            }
+                        }
+                    )
+                }
                 .padding(horizontal = 12.dp, vertical = 10.dp)
         ) {
+            val monthTitle = remember(viewYear, viewMonth) {
+                val c = Calendar.getInstance().apply { set(viewYear, viewMonth, 1) }
+                SimpleDateFormat("MMMM yyyy", ptBr).format(c.time)
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -219,8 +274,12 @@ fun ExpandableMonthCalendar(
                         tint = pal.muted,
                         modifier = Modifier
                             .size(26.dp)
+                            .pressSpringGesture()
                             .clip(CircleShape)
-                            .clickable { onPrevMonth() }
+                            .clickable {
+                                haptic(HapticKind.TICK)
+                                onPrevMonth()
+                            }
                             .padding(3.dp)
                     )
                     Text(
@@ -237,17 +296,25 @@ fun ExpandableMonthCalendar(
                         tint = pal.muted,
                         modifier = Modifier
                             .size(26.dp)
+                            .pressSpringGesture()
                             .clip(CircleShape)
-                            .clickable { onNextMonth() }
+                            .clickable {
+                                haptic(HapticKind.TICK)
+                                onNextMonth()
+                            }
                             .padding(3.dp)
                     )
                 }
 
                 Box(
                     modifier = Modifier
+                        .pressSpringGesture()
                         .clip(RoundedCornerShape(7.dp))
                         .border(1.dp, pal.line, RoundedCornerShape(7.dp))
-                        .clickable { onToday() }
+                        .clickable {
+                            haptic(HapticKind.CONFIRM)
+                            onToday()
+                        }
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
@@ -276,57 +343,93 @@ fun ExpandableMonthCalendar(
 
             Spacer(Modifier.height(4.dp))
 
-            cells.forEach { week ->
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    week.forEach { cell ->
-                        if (cell == null) {
-                            Spacer(Modifier.weight(1f).height(30.dp))
-                        } else {
-                            val (dayNum, ms) = cell
-                            val key = dayKeyFor(ms)
-                            val isSelected = key == selectedDayKey
-                            val isToday = key == todayKey
-                            val isPast = ms < todayStartMs
-                            val hasEv = key in eventDayKeys
+            AnimatedContent(
+                targetState = monthOrdinal,
+                transitionSpec = {
+                    val forward = targetState >= initialState
+                    val enter = slideInHorizontally(tween(210)) { w -> if (forward) w / 3 else -w / 3 } + fadeIn(tween(190))
+                    val exit = slideOutHorizontally(tween(190)) { w -> if (forward) -w / 3 else w / 3 } + fadeOut(tween(150))
+                    enter togetherWith exit
+                },
+                label = "monthGridSlide"
+            ) { ordinal ->
+                val y = ordinal / 12
+                val m = ordinal % 12
+                val cells = remember(y, m) {
+                    val cal = Calendar.getInstance().apply {
+                        set(y, m, 1, 0, 0, 0)
+                        set(Calendar.MILLISECOND, 0)
+                    }
+                    val leadingBlanks = cal.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY
+                    val maxDays = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+                    val list = ArrayList<Pair<Int, Long>?>(leadingBlanks + maxDays)
+                    repeat(leadingBlanks) { list.add(null) }
+                    for (d in 1..maxDays) {
+                        cal.set(Calendar.DAY_OF_MONTH, d)
+                        list.add(d to cal.timeInMillis)
+                    }
+                    while (list.size % 7 != 0) list.add(null)
+                    list.chunked(7)
+                }
 
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(30.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (isSelected) pal.accent else Color.Transparent)
-                                    .then(
-                                        if (!isSelected && isToday) {
-                                            Modifier.border(1.dp, pal.accent, RoundedCornerShape(8.dp))
-                                        } else {
-                                            Modifier
-                                        }
-                                    )
-                                    .alpha(if (isPast && !isSelected) 0.45f else 1f)
-                                    .clickable { onSelectDay(key, ms) }
-                            ) {
-                                Text(
-                                    text = dayNum.toString(),
-                                    color = if (isSelected) Color.Black else pal.ink,
-                                    fontFamily = pal.primaryFont,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = if (isSelected || isToday) FontWeight.SemiBold else FontWeight.Normal,
-                                    lineHeight = 12.sp
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .size(3.5.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            when {
-                                                hasEv && isSelected -> Color.Black
-                                                hasEv -> pal.accent
-                                                else -> Color.Transparent
+                Column {
+                    cells.forEach { week ->
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            week.forEach { cell ->
+                                if (cell == null) {
+                                    Spacer(Modifier.weight(1f).height(30.dp))
+                                } else {
+                                    val (dayNum, ms) = cell
+                                    val key = dayKeyFor(ms)
+                                    val isSelected = key == selectedDayKey
+                                    val isToday = key == todayKey
+                                    val isPast = ms < todayStartMs
+                                    val hasEv = key in eventDayKeys
+
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(30.dp)
+                                            .pressSpringGesture()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (isSelected) pal.accent else Color.Transparent)
+                                            .then(
+                                                if (!isSelected && isToday) {
+                                                    Modifier.border(1.dp, pal.accent, RoundedCornerShape(8.dp))
+                                                } else {
+                                                    Modifier
+                                                }
+                                            )
+                                            .alpha(if (isPast && !isSelected) 0.45f else 1f)
+                                            .clickable {
+                                                haptic(HapticKind.TICK)
+                                                onSelectDay(key, ms)
                                             }
+                                    ) {
+                                        Text(
+                                            text = dayNum.toString(),
+                                            color = if (isSelected) Color.Black else pal.ink,
+                                            fontFamily = pal.primaryFont,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = if (isSelected || isToday) FontWeight.SemiBold else FontWeight.Normal,
+                                            lineHeight = 12.sp
                                         )
-                                )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(3.5.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    when {
+                                                        hasEv && isSelected -> Color.Black
+                                                        hasEv -> pal.accent
+                                                        else -> Color.Transparent
+                                                    }
+                                                )
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

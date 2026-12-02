@@ -3,6 +3,20 @@ package dev.javaijafoi.linha.ui
 import android.app.PendingIntent
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -57,6 +71,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -112,7 +127,7 @@ data class HomeActions(
     val onHomeGesture: (HomeGestureAction) -> Unit,
     val onOpenSettings: () -> Unit,
     val onOpenClock: () -> Unit,
-    val onOpenCalendar: () -> Unit,
+    val onOpenCalendar: (CalEvent?) -> Unit,
     val onDismissNotif: (NotifItem) -> Unit,
     val onReplyNotif: (NotifItem, NotifAction, String) -> Unit,
     val onMuteApp: (String) -> Unit,
@@ -134,6 +149,7 @@ fun HomeScreen(
     val pal = paletteFor(settings)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val haptic = rememberHaptic(settings.hapticsEnabled)
     val todayStartMs = remember(data.nowMs) { startOfDayMs(data.nowMs) }
     val todayKey = remember(todayStartMs) { dayKeyFor(todayStartMs) }
     val tomorrowKey = remember(todayStartMs) {
@@ -145,6 +161,7 @@ fun HomeScreen(
     }
 
     var monthExpanded by remember { mutableStateOf(false) }
+    var showHiddenPast by remember { mutableStateOf(false) }
     var selectedDayKey by remember { mutableStateOf(todayKey) }
     var visibleDayKey by remember { mutableStateOf(todayKey) }
     var pinnedDayKey by remember { mutableStateOf<String?>(null) }
@@ -199,6 +216,7 @@ fun HomeScreen(
     }
 
     fun backToNow() {
+        haptic(HapticKind.CONFIRM)
         selectedDayKey = todayKey
         visibleDayKey = todayKey
         pinnedDayKey = null
@@ -335,7 +353,10 @@ fun HomeScreen(
                 pal = pal,
                 monthExpanded = monthExpanded,
                 onOpenClock = actions.onOpenClock,
-                onToggleMonth = { monthExpanded = !monthExpanded },
+                onToggleMonth = {
+                    haptic(HapticKind.TICK)
+                    monthExpanded = !monthExpanded
+                },
                 onOpenSettings = actions.onOpenSettings
             )
         }
@@ -349,6 +370,7 @@ fun HomeScreen(
                     activeDayKey = if (settings.dayTapMode == DayTapMode.FILTRAR) selectedDayKey else visibleDayKey,
                     eventDayKeys = timeline.eventDayKeys,
                     pal = pal,
+                    hapticsEnabled = settings.hapticsEnabled,
                     onSelectDay = { key, ms -> selectDay(key, ms) },
                     onToggleMonth = { monthExpanded = !monthExpanded }
                 )
@@ -392,6 +414,7 @@ fun HomeScreen(
             selectedDayKey = selectedDayKey,
             eventDayKeys = timeline.eventDayKeys,
             pal = pal,
+            hapticsEnabled = settings.hapticsEnabled,
             onPrevMonth = {
                 val c = Calendar.getInstance().apply {
                     set(data.monthViewYear, data.monthViewMonth, 1)
@@ -465,7 +488,9 @@ fun HomeScreen(
         ) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalEdgeFade(enabled = settings.timelineEdgeFade)
             ) {
                 if (settings.dayTapMode == DayTapMode.FILTRAR && selectedDayKey != todayKey) {
                     val selectedMs = parseDayKeyOrDefault(selectedDayKey, todayStartMs)
@@ -520,7 +545,7 @@ fun HomeScreen(
                                 dimPast = false,
                                 onClick = {
                                     when (entry.kind) {
-                                        Kind.EVENT -> actions.onOpenCalendar()
+                                        Kind.EVENT -> actions.onOpenCalendar(entry.event)
                                         Kind.ALARM -> actions.onOpenClock()
                                         else -> {}
                                     }
@@ -574,61 +599,140 @@ fun HomeScreen(
                     if (timeline.hiddenPastCount > 0) {
                         item(key = "past:more") {
                             val plural = if (timeline.hiddenPastCount > 1) "anteriores" else "anterior"
-                            Text(
-                                text = "+${timeline.hiddenPastCount} $plural",
-                                color = pal.dim,
-                                fontFamily = pal.primaryFont,
-                                fontSize = 12.sp,
-                                modifier = Modifier.padding(vertical = 4.dp)
-                            )
+                            val label = if (showHiddenPast) {
+                                "▴ ocultar ${timeline.hiddenPastCount} $plural"
+                            } else {
+                                "+${timeline.hiddenPastCount} $plural"
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .padding(vertical = 4.dp)
+                                    .pressSpringGesture()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (showHiddenPast) pal.cardBg else Color.Transparent)
+                                    .border(1.dp, if (showHiddenPast) pal.line else Color.Transparent, RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        haptic(HapticKind.TICK)
+                                        showHiddenPast = !showHiddenPast
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (showHiddenPast) pal.accent else pal.muted,
+                                    fontFamily = pal.timeFont,
+                                    fontSize = 11.5.sp
+                                )
+                            }
+                        }
+
+                        if (showHiddenPast) {
+                            items(timeline.hiddenPastEntries, key = { "old:${it.id}" }) { entry ->
+                                val expanded = expandedNotifId == entry.id
+                                Box(modifier = Modifier.animateItem()) {
+                                    SwipeDismissWrapper(
+                                        enabled = entry.notif?.dismissible == true,
+                                        pal = pal,
+                                        haptic = haptic,
+                                        onDismiss = {
+                                            entry.notifItems.forEach { actions.onDismissNotif(it) }
+                                        }
+                                    ) {
+                                        Column {
+                                            TimelineEntryRow(
+                                                entry = entry,
+                                                style = settings.tlStyle,
+                                                padDp = settings.density.padDp,
+                                                pal = pal,
+                                                dimPast = !expanded,
+                                                onClick = {
+                                                    expandedNotifId = if (expanded) null else entry.id
+                                                }
+                                            )
+                                            AnimatedVisibility(visible = expanded && entry.notif != null) {
+                                                entry.notif?.let { notif ->
+                                                    NotifExpandedActions(
+                                                        notif = notif,
+                                                        allItems = entry.notifItems,
+                                                        pal = pal,
+                                                        onOpen = {
+                                                            try {
+                                                                notif.contentIntent?.send()
+                                                            } catch (_: PendingIntent.CanceledException) {
+                                                            }
+                                                            expandedNotifId = null
+                                                        },
+                                                        onReply = { act, replyText ->
+                                                            actions.onReplyNotif(notif, act, replyText)
+                                                            expandedNotifId = null
+                                                        },
+                                                        onMute = {
+                                                            actions.onMuteApp(notif.packageName)
+                                                            expandedNotifId = null
+                                                        },
+                                                        onDismiss = {
+                                                            entry.notifItems.forEach { actions.onDismissNotif(it) }
+                                                            expandedNotifId = null
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
 
                     items(timeline.pastEntries, key = { it.id }) { entry ->
                         val expanded = expandedNotifId == entry.id
-                        SwipeDismissWrapper(
-                            enabled = entry.notif?.dismissible == true,
-                            onDismiss = {
-                                entry.notifItems.forEach { actions.onDismissNotif(it) }
-                            }
-                        ) {
-                            Column {
-                                TimelineEntryRow(
-                                    entry = entry,
-                                    style = settings.tlStyle,
-                                    padDp = settings.density.padDp,
-                                    pal = pal,
-                                    dimPast = !expanded,
-                                    onClick = {
-                                        expandedNotifId = if (expanded) null else entry.id
-                                    }
-                                )
-                                AnimatedVisibility(visible = expanded && entry.notif != null) {
-                                    entry.notif?.let { notif ->
-                                        NotifExpandedActions(
-                                            notif = notif,
-                                            allItems = entry.notifItems,
-                                            pal = pal,
-                                            onOpen = {
-                                                try {
-                                                    notif.contentIntent?.send()
-                                                } catch (_: PendingIntent.CanceledException) {
+                        Box(modifier = Modifier.animateItem()) {
+                            SwipeDismissWrapper(
+                                enabled = entry.notif?.dismissible == true,
+                                pal = pal,
+                                haptic = haptic,
+                                onDismiss = {
+                                    entry.notifItems.forEach { actions.onDismissNotif(it) }
+                                }
+                            ) {
+                                Column {
+                                    TimelineEntryRow(
+                                        entry = entry,
+                                        style = settings.tlStyle,
+                                        padDp = settings.density.padDp,
+                                        pal = pal,
+                                        dimPast = !expanded,
+                                        onClick = {
+                                            expandedNotifId = if (expanded) null else entry.id
+                                        }
+                                    )
+                                    AnimatedVisibility(visible = expanded && entry.notif != null) {
+                                        entry.notif?.let { notif ->
+                                            NotifExpandedActions(
+                                                notif = notif,
+                                                allItems = entry.notifItems,
+                                                pal = pal,
+                                                onOpen = {
+                                                    try {
+                                                        notif.contentIntent?.send()
+                                                    } catch (_: PendingIntent.CanceledException) {
+                                                    }
+                                                    expandedNotifId = null
+                                                },
+                                                onReply = { act, replyText ->
+                                                    actions.onReplyNotif(notif, act, replyText)
+                                                    expandedNotifId = null
+                                                },
+                                                onMute = {
+                                                    actions.onMuteApp(notif.packageName)
+                                                    expandedNotifId = null
+                                                },
+                                                onDismiss = {
+                                                    entry.notifItems.forEach { actions.onDismissNotif(it) }
+                                                    expandedNotifId = null
                                                 }
-                                                expandedNotifId = null
-                                            },
-                                            onReply = { act, replyText ->
-                                                actions.onReplyNotif(notif, act, replyText)
-                                                expandedNotifId = null
-                                            },
-                                            onMute = {
-                                                actions.onMuteApp(notif.packageName)
-                                                expandedNotifId = null
-                                            },
-                                            onDismiss = {
-                                                entry.notifItems.forEach { actions.onDismissNotif(it) }
-                                                expandedNotifId = null
-                                            }
-                                        )
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -643,6 +747,39 @@ fun HomeScreen(
                                 .fillMaxWidth()
                                 .padding(vertical = 6.dp)
                         ) {
+                            if (settings.agoraPulse) {
+                                val inf = rememberInfiniteTransition(label = "agoraPulse")
+                                val pulseScale by inf.animateFloat(
+                                    initialValue = 0.85f,
+                                    targetValue = 1.28f,
+                                    animationSpec = infiniteRepeatable(
+                                        animation = tween(2600),
+                                        repeatMode = RepeatMode.Reverse
+                                    ),
+                                    label = "pulseScale"
+                                )
+                                val pulseAlpha by inf.animateFloat(
+                                    initialValue = 0.55f,
+                                    targetValue = 1f,
+                                    animationSpec = infiniteRepeatable(
+                                        animation = tween(2600),
+                                        repeatMode = RepeatMode.Reverse
+                                    ),
+                                    label = "pulseAlpha"
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .graphicsLayer {
+                                            scaleX = pulseScale
+                                            scaleY = pulseScale
+                                            alpha = pulseAlpha
+                                        }
+                                        .clip(CircleShape)
+                                        .background(pal.accent)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                            }
                             Text(
                                 text = "agora",
                                 color = pal.accent,
@@ -705,7 +842,7 @@ fun HomeScreen(
                                 dimPast = false,
                                 onClick = {
                                     when (entry.kind) {
-                                        Kind.EVENT -> actions.onOpenCalendar()
+                                        Kind.EVENT -> actions.onOpenCalendar(entry.event)
                                         Kind.ALARM -> actions.onOpenClock()
                                         else -> {}
                                     }
@@ -743,7 +880,7 @@ fun HomeScreen(
                                     dimPast = false,
                                     onClick = {
                                         when (entry.kind) {
-                                            Kind.EVENT -> actions.onOpenCalendar()
+                                            Kind.EVENT -> actions.onOpenCalendar(entry.event)
                                             Kind.ALARM -> actions.onOpenClock()
                                             else -> {}
                                         }
@@ -780,7 +917,7 @@ fun HomeScreen(
                                     padDp = settings.density.padDp,
                                     pal = pal,
                                     dimPast = false,
-                                    onClick = { actions.onOpenCalendar() }
+                                    onClick = { actions.onOpenCalendar(entry.event) }
                                 )
                             }
                         }
@@ -805,32 +942,45 @@ fun HomeScreen(
                 }
             }
 
-            if (showBackToNow) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(bottom = 10.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(Color(0xFF141519))
-                        .border(1.dp, pal.accent.copy(alpha = 0.55f), RoundedCornerShape(50))
-                        .clickable { backToNow() }
-                        .padding(horizontal = 12.dp, vertical = 7.dp)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(bottom = 10.dp)
+            ) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showBackToNow,
+                    enter = fadeIn(tween(180)) +
+                        slideInVertically(spring(dampingRatio = 0.72f, stiffness = 450f)) { it / 2 } +
+                        scaleIn(initialScale = 0.9f),
+                    exit = fadeOut(tween(140)) +
+                        slideOutVertically { it / 2 } +
+                        scaleOut(targetScale = 0.9f)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ArrowUpward,
-                        contentDescription = "Voltar ao agora",
-                        tint = pal.accent,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Text(
-                        text = "agora",
-                        color = pal.accent,
-                        fontFamily = pal.timeFont,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier
+                            .pressSpringGesture()
+                            .clip(RoundedCornerShape(50))
+                            .background(Color(0xFF141519))
+                            .border(1.dp, pal.accent.copy(alpha = 0.55f), RoundedCornerShape(50))
+                            .clickable { backToNow() }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowUpward,
+                            contentDescription = "Voltar ao agora",
+                            tint = pal.accent,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "agora",
+                            color = pal.accent,
+                            fontFamily = pal.timeFont,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
             }
         }
@@ -1100,31 +1250,93 @@ private fun findTimelineDayIndex(
 @Composable
 private fun SwipeDismissWrapper(
     enabled: Boolean,
+    pal: Pal,
+    haptic: (HapticKind) -> Unit,
     onDismiss: () -> Unit,
     content: @Composable () -> Unit
 ) {
-    var dx by remember { mutableFloatStateOf(0f) }
+    val scope = rememberCoroutineScope()
+    val offsetX = remember { Animatable(0f) }
+    var crossedThreshold by remember { mutableStateOf(false) }
+
     Box(
         modifier = if (enabled) {
             Modifier.pointerInput(Unit) {
                 detectHorizontalDragGestures(
-                    onDragStart = { dx = 0f },
+                    onDragStart = { crossedThreshold = false },
                     onHorizontalDrag = { change, dragAmount ->
                         change.consume()
-                        dx += dragAmount
+                        val next = (offsetX.value + dragAmount).coerceAtMost(0f)
+                        scope.launch { offsetX.snapTo(next) }
+                        val nowCrossed = next <= -110f
+                        if (nowCrossed != crossedThreshold) {
+                            crossedThreshold = nowCrossed
+                            if (nowCrossed) haptic(HapticKind.TICK)
+                        }
                     },
                     onDragEnd = {
-                        if (dx < -110f) onDismiss()
-                        dx = 0f
+                        scope.launch {
+                            if (offsetX.value <= -110f) {
+                                haptic(HapticKind.CONFIRM)
+                                offsetX.animateTo(-420f, tween(160))
+                                onDismiss()
+                            } else {
+                                offsetX.animateTo(
+                                    0f,
+                                    spring(dampingRatio = 0.62f, stiffness = 420f)
+                                )
+                            }
+                            crossedThreshold = false
+                        }
                     },
-                    onDragCancel = { dx = 0f }
+                    onDragCancel = {
+                        scope.launch {
+                            offsetX.animateTo(0f, spring(dampingRatio = 0.62f, stiffness = 420f))
+                            crossedThreshold = false
+                        }
+                    }
                 )
             }
         } else {
             Modifier
         }
     ) {
-        content()
+        val progress = ((-offsetX.value) / 110f).coerceIn(0f, 1f)
+        if (enabled && progress > 0.02f) {
+            Box(
+                contentAlignment = Alignment.CenterEnd,
+                modifier = Modifier
+                    .matchParentSize()
+                    .padding(end = 8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .alpha(progress)
+                        .clip(RoundedCornerShape(8.dp))
+                        .border(
+                            1.dp,
+                            if (crossedThreshold) pal.accent else pal.line,
+                            RoundedCornerShape(8.dp)
+                        )
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = "dispensar",
+                        color = if (crossedThreshold) pal.accent else pal.muted,
+                        fontFamily = pal.timeFont,
+                        fontSize = 10.5.sp
+                    )
+                }
+            }
+        }
+        Box(
+            modifier = Modifier.graphicsLayer {
+                translationX = offsetX.value
+                alpha = (1f - (kotlin.math.abs(offsetX.value) / 280f)).coerceIn(0.35f, 1f)
+            }
+        ) {
+            content()
+        }
     }
 }
 

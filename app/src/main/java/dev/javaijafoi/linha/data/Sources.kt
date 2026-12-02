@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
 import android.provider.CalendarContract
+import android.provider.ContactsContract
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -85,6 +86,14 @@ data class News(
     val publishedMs: Long
 )
 
+data class ContactEntry(
+    val id: String,
+    val name: String,
+    val normalizedName: String,
+    val phone: String,
+    val digits: String
+)
+
 val ALL_NEWS_SOURCES = listOf(
     NewsSourceDef("g1", "g1", "https://g1.globo.com/rss/g1/"),
     NewsSourceDef("folha", "Folha", "https://feeds.folha.uol.com.br/emcimadahora/rss091.xml"),
@@ -98,6 +107,50 @@ fun hasCalendarPermission(context: Context): Boolean =
 
 fun hasLocationPermission(context: Context): Boolean =
     ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+fun hasContactsPermission(context: Context): Boolean =
+    ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+
+suspend fun loadContacts(context: Context): List<ContactEntry> = withContext(Dispatchers.IO) {
+    if (!hasContactsPermission(context)) return@withContext emptyList()
+    val projection = arrayOf(
+        ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+        ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+        ContactsContract.CommonDataKinds.Phone.NUMBER
+    )
+    val seen = hashSetOf<String>()
+    val result = mutableListOf<ContactEntry>()
+    try {
+        context.contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            projection,
+            null,
+            null,
+            "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC"
+        )?.use { c ->
+            while (c.moveToNext() && result.size < 1500) {
+                val cid = c.getLong(0)
+                val name = c.getString(1)?.trim().orEmpty()
+                val phone = c.getString(2)?.trim().orEmpty()
+                if (name.isEmpty() || phone.isEmpty()) continue
+                val digits = phone.filter { it.isDigit() }
+                if (digits.isEmpty()) continue
+                val norm = normalizeSearchText(name)
+                val dedupKey = "$norm:${digits.takeLast(8)}"
+                if (!seen.add(dedupKey)) continue
+                result += ContactEntry(
+                    id = "$cid:${digits.takeLast(8)}:${result.size}",
+                    name = name,
+                    normalizedName = norm,
+                    phone = phone,
+                    digits = digits
+                )
+            }
+        }
+    } catch (_: Throwable) {
+    }
+    result.sortedBy { it.normalizedName }
+}
 
 suspend fun loadCalendars(context: Context): List<CalendarAccount> = withContext(Dispatchers.IO) {
     if (!hasCalendarPermission(context)) return@withContext emptyList()

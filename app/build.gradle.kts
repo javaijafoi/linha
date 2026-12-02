@@ -12,12 +12,8 @@ android {
         applicationId = "dev.javaijafoi.linha"
         minSdk = 29
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.5.0"
-
-        // O toque duplo que apaga a tela (serviço de acessibilidade) foi desligado:
-        // o HyperOS/Play Protect bloqueava a instalação. Fica uma versão só.
-        buildConfigField("boolean", "HAS_LOCK", "false")
+        versionCode = 8
+        versionName = "0.6.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

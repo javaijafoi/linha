@@ -66,7 +66,7 @@ data class SettingsActions(
     val onOpenAppDetails: () -> Unit,
     val onRequestCalendarPerm: () -> Unit,
     val onRequestLocationPerm: () -> Unit,
-    val onOpenAccessibilitySettings: () -> Unit,
+    val onRequestContactsPerm: () -> Unit,
     val onOpenHomeSettings: () -> Unit,
     val onOpenOutlook: () -> Unit,
     val onAddIcsFeed: (String, String) -> Unit,
@@ -85,7 +85,7 @@ fun SettingsScreen(
     hasNotifAccess: Boolean,
     hasCalendarPerm: Boolean,
     hasLocationPerm: Boolean,
-    hasLockAccess: Boolean,
+    hasContactsPerm: Boolean,
     actions: SettingsActions,
     updateState: dev.javaijafoi.linha.data.UpdateState = dev.javaijafoi.linha.data.UpdateState.Idle
 ) {
@@ -187,6 +187,20 @@ fun SettingsScreen(
                     }
                     OptionRow("Recolher mês ao escolher dia", listOf(true, false), settings.autoCollapseMonth, pal, label = { if (it) "Sim" else "Não" }) { v ->
                         actions.onUpdate { it.copy(autoCollapseMonth = v) }
+                    }
+                }
+            }
+
+            item {
+                SettingGroup("Sensação tátil e animações", cardUi, lineUi, pal) {
+                    OptionRow("Vibração sutil (hápticos)", listOf(true, false), settings.hapticsEnabled, pal, label = { if (it) "Ativa" else "Desativada" }) { v ->
+                        actions.onUpdate { it.copy(hapticsEnabled = v) }
+                    }
+                    OptionRow("Ponto vivo no \"agora\"", listOf(true, false), settings.agoraPulse, pal, label = { if (it) "Pulsando" else "Fixo" }) { v ->
+                        actions.onUpdate { it.copy(agoraPulse = v) }
+                    }
+                    OptionRow("Fade suave nas bordas da lista", listOf(true, false), settings.timelineEdgeFade, pal, label = { if (it) "Sim" else "Não" }) { v ->
+                        actions.onUpdate { it.copy(timelineEdgeFade = v) }
                     }
                 }
             }
@@ -384,13 +398,13 @@ fun SettingsScreen(
                         active = hasLocationPerm,
                         onClick = actions.onRequestLocationPerm
                     )
-                    if (dev.javaijafoi.linha.BuildConfig.HAS_LOCK) PermissionRow(
-                        title = "Toque duplo para apagar a tela",
-                        subtitle = if (hasLockAccess) "Serviço de acessibilidade ativo" else "Ative nas opções de Acessibilidade",
-                        button = if (hasLockAccess) "Ativo" else "Configurar",
+                    PermissionRow(
+                        title = "Contatos (busca na gaveta)",
+                        subtitle = if (hasContactsPerm) "Ativa" else "Opcional — pesquisa pessoas junto com os apps",
+                        button = if (hasContactsPerm) "Ativa" else "Permitir",
                         pal = pal,
-                        active = hasLockAccess,
-                        onClick = actions.onOpenAccessibilitySettings
+                        active = hasContactsPerm,
+                        onClick = actions.onRequestContactsPerm
                     )
                     PermissionRow(
                         title = "Launcher padrão",
@@ -499,14 +513,62 @@ private fun LivePreviewCard(
                     fontSize = (settings.clockSize.sp * 0.6f).sp,
                     fontWeight = if (settings.clockSize == ClockSize.G) FontWeight.Light else FontWeight.Medium
                 )
-                if (settings.clockPos == ClockPos.ESQUERDA && settings.weatherMode != WeatherMode.AVISOS) {
-                    Text("ter, 1 dez · 27°", color = pal.muted, fontSize = 11.5.sp)
+                if (settings.clockPos == ClockPos.ESQUERDA) {
+                    Text("ter, 1 dez ▾ · 27°", color = pal.muted, fontSize = 11.5.sp)
                 }
             }
-            Spacer(Modifier.height(8.dp))
+            when (settings.topStripMode) {
+                TopStripMode.DIAS -> {
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf("TER 1", "QUA 2", "QUI 3", "SEX 4", "SAB 5", "DOM 6", "SEG 7").forEachIndexed { idx, label ->
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (idx == 0) Color.White.copy(alpha = 0.08f) else Color.Transparent)
+                                    .padding(vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (idx == 0) pal.accent else pal.dim,
+                                    fontFamily = pal.timeFont,
+                                    fontSize = 8.5.sp
+                                )
+                            }
+                        }
+                    }
+                }
+                TopStripMode.CLIMA -> {
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        listOf("16h 27°", "17h 26°", "18h 22°", "19h 21°", "20h 21°").forEach { item ->
+                            Text(item, color = pal.muted, fontFamily = pal.timeFont, fontSize = 9.5.sp)
+                        }
+                    }
+                }
+                TopStripMode.NENHUMA -> {}
+            }
+            Spacer(Modifier.height(6.dp))
             Text("15:46  Ana · WhatsApp", color = pal.muted, fontFamily = pal.timeFont, fontSize = 11.sp)
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (settings.agoraPulse) {
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(pal.accent)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                }
                 Text("agora", color = pal.accent, fontFamily = pal.timeFont, fontSize = 10.5.sp)
                 Spacer(Modifier.width(6.dp))
                 Box(Modifier.weight(1f).height(1.dp).background(pal.accent.copy(alpha = 0.45f)))

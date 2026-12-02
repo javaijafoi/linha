@@ -1,6 +1,5 @@
 package dev.javaijafoi.linha.data
 
-import android.accessibilityservice.AccessibilityService
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.RemoteInput
@@ -11,7 +10,6 @@ import android.os.Bundle
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import android.view.accessibility.AccessibilityEvent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,9 +38,6 @@ object NotifStore {
 
     @Volatile
     private var listenerRef: NotifListener? = null
-
-    @Volatile
-    private var lockRef: LockService? = null
 
     fun attachListener(service: NotifListener) {
         listenerRef = service
@@ -91,32 +86,8 @@ object NotifStore {
         }
     }
 
-    fun attachLockService(service: LockService) {
-        lockRef = service
-    }
-
-    fun detachLockService(service: LockService) {
-        if (lockRef === service) {
-            lockRef = null
-        }
-    }
-
-    fun lockScreenNow(): Boolean {
-        return try {
-            lockRef?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN) == true
-        } catch (_: Throwable) {
-            false
-        }
-    }
-
     @Suppress("WrongConstant")
     fun expandNotificationShade(context: Context): Boolean {
-        try {
-            if (lockRef?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS) == true) {
-                return true
-            }
-        } catch (_: Throwable) {
-        }
         return try {
             val sbService = context.getSystemService("statusbar") ?: return false
             val cls = Class.forName("android.app.StatusBarManager")
@@ -132,16 +103,6 @@ object NotifStore {
             ?: return false
         val expected = ComponentName(context, NotifListener::class.java).flattenToString()
         val shortName = ComponentName(context, NotifListener::class.java).flattenToShortString()
-        return flat.split(':').any { it.equals(expected, ignoreCase = true) || it.equals(shortName, ignoreCase = true) }
-    }
-
-    fun isLockServiceEnabled(context: Context): Boolean {
-        val enabled = Settings.Secure.getInt(context.contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0) == 1
-        if (!enabled) return false
-        val flat = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
-            ?: return false
-        val expected = ComponentName(context, LockService::class.java).flattenToString()
-        val shortName = ComponentName(context, LockService::class.java).flattenToShortString()
         return flat.split(':').any { it.equals(expected, ignoreCase = true) || it.equals(shortName, ignoreCase = true) }
     }
 
@@ -211,24 +172,5 @@ class NotifListener : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         NotifStore.refreshFromListener()
-    }
-}
-
-class LockService : AccessibilityService() {
-    override fun onServiceConnected() {
-        super.onServiceConnected()
-        NotifStore.attachLockService(this)
-    }
-
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Not used; service only performs lock screen action on explicit user double-tap.
-    }
-
-    override fun onInterrupt() {
-    }
-
-    override fun onDestroy() {
-        NotifStore.detachLockService(this)
-        super.onDestroy()
     }
 }

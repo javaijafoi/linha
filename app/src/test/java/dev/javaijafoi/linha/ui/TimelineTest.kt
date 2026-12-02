@@ -211,4 +211,18 @@ class TimelineTest {
         assertEquals("Relatório", filtered[0].title)
         assertTrue(filtered[0].isNow)
     }
+
+    @Test
+    fun splitsHiddenOlderNotificationsIntoExpandableList() {
+        val now = 1_700_000_000_000L
+        val s = LauncherSettings(pastHours = 1, groupNotifs = false)
+        val recent = NotifItem("r1", "com.wpp", "WhatsApp", "Ana", "Oi", now - 20 * 60_000L, null, emptyList(), true)
+        val older = NotifItem("o1", "com.gmail", "Gmail", "Gmail", "Fatura", now - 3 * 3_600_000L, null, emptyList(), true)
+
+        val model = buildTimeline(now, s, listOf(recent, older), emptyList(), null, null)
+        assertEquals(1, model.pastEntries.size)
+        assertEquals(1, model.hiddenPastCount)
+        assertEquals(1, model.hiddenPastEntries.size)
+        assertTrue(model.hiddenPastEntries.first().title.contains("Fatura"))
+    }
 }

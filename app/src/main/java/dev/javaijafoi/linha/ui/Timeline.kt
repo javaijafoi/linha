@@ -45,6 +45,7 @@ data class DaySection(
 
 data class TimelineModel(
     val hiddenPastCount: Int,
+    val hiddenPastEntries: List<Entry> = emptyList(),
     val pastEntries: List<Entry>,
     val todayEntries: List<Entry>,
     val showTomorrowFull: Boolean,
@@ -128,51 +129,10 @@ fun buildTimeline(
     val windowMs = settings.pastHours * 3_600_000L
     val unmuted = notifs.filter { it.packageName !in settings.mutedNotifPackages }
     val visibleNotifs = unmuted.filter { (nowMs - it.postTimeMs) in -60_000L..windowMs }
-    val hiddenPastCount = (unmuted.size - visibleNotifs.size).coerceAtLeast(0)
-
-    val pastEntries = if (settings.groupNotifs) {
-        visibleNotifs
-            .groupBy { "${it.packageName}::${it.sender}" }
-            .values
-            .map { group ->
-                val sorted = group.sortedBy { it.postTimeMs }
-                val latest = sorted.last()
-                val sameAppAndSender = latest.sender.equals(latest.appName, ignoreCase = true)
-                val title = if (sameAppAndSender) latest.appName else latest.sender
-                val sub = if (sameAppAndSender) latest.text else "${latest.appName} · ${latest.text}"
-                Entry(
-                    id = "ng:${latest.key}",
-                    kind = Kind.NOTIF,
-                    timeLabel = formatHHmm(latest.postTimeMs),
-                    title = title,
-                    subtitle = sub,
-                    sortMs = latest.postTimeMs,
-                    isPast = true,
-                    count = sorted.size,
-                    notif = latest,
-                    notifItems = sorted
-                )
-            }
-            .sortedBy { it.sortMs }
-    } else {
-        visibleNotifs
-            .sortedBy { it.postTimeMs }
-            .map { n ->
-                val sameAppAndSender = n.sender.equals(n.appName, ignoreCase = true)
-                Entry(
-                    id = "n:${n.key}",
-                    kind = Kind.NOTIF,
-                    timeLabel = formatHHmm(n.postTimeMs),
-                    title = if (sameAppAndSender) "${n.appName}: ${n.text}" else "${n.sender}: ${n.text}",
-                    subtitle = if (sameAppAndSender) "" else n.appName,
-                    sortMs = n.postTimeMs,
-                    isPast = true,
-                    count = 1,
-                    notif = n,
-                    notifItems = listOf(n)
-                )
-            }
-    }
+    val olderNotifs = unmuted.filter { (nowMs - it.postTimeMs) > windowMs }
+    val hiddenPastCount = olderNotifs.size
+    val pastEntries = buildNotifEntries(visibleNotifs, settings.groupNotifs)
+    val hiddenPastEntries = buildNotifEntries(olderNotifs, settings.groupNotifs)
 
     val startOfToday = startOfDayMs(nowMs)
     val startOfTomorrow = Calendar.getInstance().apply {
@@ -301,6 +261,7 @@ fun buildTimeline(
 
     return TimelineModel(
         hiddenPastCount = hiddenPastCount,
+        hiddenPastEntries = hiddenPastEntries,
         pastEntries = pastEntries,
         todayEntries = sortedToday,
         showTomorrowFull = showTomorrowFull,
@@ -309,6 +270,53 @@ fun buildTimeline(
         futureDays = futureDays,
         eventDayKeys = eventDayKeys
     )
+}
+
+private fun buildNotifEntries(notifs: List<NotifItem>, groupNotifs: Boolean): List<Entry> {
+    if (notifs.isEmpty()) return emptyList()
+    return if (groupNotifs) {
+        notifs
+            .groupBy { "${it.packageName}::${it.sender}" }
+            .values
+            .map { group ->
+                val sorted = group.sortedBy { it.postTimeMs }
+                val latest = sorted.last()
+                val sameAppAndSender = latest.sender.equals(latest.appName, ignoreCase = true)
+                val title = if (sameAppAndSender) latest.appName else latest.sender
+                val sub = if (sameAppAndSender) latest.text else "${latest.appName} · ${latest.text}"
+                Entry(
+                    id = "ng:${latest.key}",
+                    kind = Kind.NOTIF,
+                    timeLabel = formatHHmm(latest.postTimeMs),
+                    title = title,
+                    subtitle = sub,
+                    sortMs = latest.postTimeMs,
+                    isPast = true,
+                    count = sorted.size,
+                    notif = latest,
+                    notifItems = sorted
+                )
+            }
+            .sortedBy { it.sortMs }
+    } else {
+        notifs
+            .sortedBy { it.postTimeMs }
+            .map { n ->
+                val sameAppAndSender = n.sender.equals(n.appName, ignoreCase = true)
+                Entry(
+                    id = "n:${n.key}",
+                    kind = Kind.NOTIF,
+                    timeLabel = formatHHmm(n.postTimeMs),
+                    title = if (sameAppAndSender) "${n.appName}: ${n.text}" else "${n.sender}: ${n.text}",
+                    subtitle = if (sameAppAndSender) "" else n.appName,
+                    sortMs = n.postTimeMs,
+                    isPast = true,
+                    count = 1,
+                    notif = n,
+                    notifItems = listOf(n)
+                )
+            }
+    }
 }
 
 fun buildSingleDayEntries(

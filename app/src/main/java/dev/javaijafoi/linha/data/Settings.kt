@@ -187,12 +187,14 @@ enum class HomeGestureAction(val key: String, val label: String) {
     CAMERA("camera", "Câmera");
 
     companion object {
-        /** Opções mostradas nos Ajustes; a versão leve não tem o serviço que apaga a tela. */
+        /** Opções mostradas nos Ajustes (serviço de acessibilidade removido para compatibilidade com Play Protect/HyperOS). */
         val available: List<HomeGestureAction>
-            get() = if (dev.javaijafoi.linha.BuildConfig.HAS_LOCK) entries else entries.filter { it != TRAVAR }
+            get() = entries.filter { it != TRAVAR }
 
-        fun fromKey(k: String?, fallback: HomeGestureAction = NADA) =
-            entries.firstOrNull { it.key == k } ?: fallback
+        fun fromKey(k: String?, fallback: HomeGestureAction = NADA): HomeGestureAction {
+            val found = entries.firstOrNull { it.key == k } ?: return fallback
+            return if (found == TRAVAR) fallback else found
+        }
     }
 }
 
@@ -229,6 +231,9 @@ data class LauncherSettings(
     val topStripMode: TopStripMode = TopStripMode.DIAS,
     val dayTapMode: DayTapMode = DayTapMode.PULAR,
     val autoCollapseMonth: Boolean = true,
+    val hapticsEnabled: Boolean = true,
+    val agoraPulse: Boolean = true,
+    val timelineEdgeFade: Boolean = true,
     val tlStyle: TlStyle = TlStyle.LINHA,
     val density: Density = Density.NORMAL,
     val pastHours: Int = 3,
@@ -292,6 +297,9 @@ class SettingsStore(context: Context) {
             topStripMode = TopStripMode.fromKey(prefs.getString("top_strip_mode", null)),
             dayTapMode = DayTapMode.fromKey(prefs.getString("day_tap_mode", null)),
             autoCollapseMonth = prefs.getBoolean("auto_collapse_month", true),
+            hapticsEnabled = prefs.getBoolean("haptics_enabled", true),
+            agoraPulse = prefs.getBoolean("agora_pulse", true),
+            timelineEdgeFade = prefs.getBoolean("timeline_edge_fade", true),
             tlStyle = TlStyle.fromKey(prefs.getString("tl_style", null)),
             density = Density.fromKey(prefs.getString("density", null)),
             pastHours = prefs.getInt("past_hours", 3).coerceIn(1, 12),
@@ -355,6 +363,9 @@ class SettingsStore(context: Context) {
             .putString("top_strip_mode", s.topStripMode.key)
             .putString("day_tap_mode", s.dayTapMode.key)
             .putBoolean("auto_collapse_month", s.autoCollapseMonth)
+            .putBoolean("haptics_enabled", s.hapticsEnabled)
+            .putBoolean("agora_pulse", s.agoraPulse)
+            .putBoolean("timeline_edge_fade", s.timelineEdgeFade)
             .putString("tl_style", s.tlStyle.key)
             .putString("density", s.density.key)
             .putInt("past_hours", s.pastHours)

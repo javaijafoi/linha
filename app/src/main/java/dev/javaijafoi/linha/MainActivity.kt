@@ -3,6 +3,7 @@ package dev.javaijafoi.linha
 import android.Manifest
 import android.app.AlarmManager
 import android.content.BroadcastReceiver
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -18,6 +19,18 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -35,6 +48,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.javaijafoi.linha.data.AlarmInfo
 import dev.javaijafoi.linha.data.CalEvent
 import dev.javaijafoi.linha.data.CalendarAccount
+import dev.javaijafoi.linha.data.ContactEntry
 import dev.javaijafoi.linha.data.DrawerGestureAction
 import dev.javaijafoi.linha.data.HomeGestureAction
 import dev.javaijafoi.linha.data.IcsFeed
@@ -42,9 +56,11 @@ import dev.javaijafoi.linha.data.News
 import dev.javaijafoi.linha.data.NotifStore
 import dev.javaijafoi.linha.data.Weather
 import dev.javaijafoi.linha.data.hasCalendarPermission
+import dev.javaijafoi.linha.data.hasContactsPermission
 import dev.javaijafoi.linha.data.hasLocationPermission
 import dev.javaijafoi.linha.data.loadCalendarPreviewEvents
 import dev.javaijafoi.linha.data.loadCalendars
+import dev.javaijafoi.linha.data.loadContacts
 import dev.javaijafoi.linha.data.loadEventsInRange
 import dev.javaijafoi.linha.data.loadIcsEvents
 import dev.javaijafoi.linha.data.loadNews
@@ -114,6 +130,7 @@ class MainActivity : ComponentActivity() {
             var calendars by remember { mutableStateOf<List<CalendarAccount>>(emptyList()) }
             var events by remember { mutableStateOf<List<CalEvent>>(emptyList()) }
             var previewEvents by remember { mutableStateOf<List<CalEvent>>(emptyList()) }
+            var contacts by remember { mutableStateOf<List<ContactEntry>>(emptyList()) }
             var weather by remember { mutableStateOf<Weather?>(null) }
             var alarm by remember { mutableStateOf<AlarmInfo?>(null) }
             var news by remember { mutableStateOf<List<News>>(emptyList()) }
@@ -130,7 +147,7 @@ class MainActivity : ComponentActivity() {
             val hasNotifAccess = remember(resumeTick, permTick) { NotifStore.isListenerEnabled(this) }
             val hasCalPerm = remember(resumeTick, permTick) { hasCalendarPermission(this) }
             val hasLocPerm = remember(resumeTick, permTick) { hasLocationPermission(this) }
-            val hasLockAccess = remember(resumeTick, permTick) { NotifStore.isLockServiceEnabled(this) }
+            val hasContactsPerm = remember(resumeTick, permTick) { hasContactsPermission(this) }
 
             fun refreshEventsAndCalendars() {
                 scope.launch {
@@ -239,11 +256,7 @@ class MainActivity : ComponentActivity() {
                     HomeGestureAction.NOTICIAS -> screen = Screen.NEWS
                     HomeGestureAction.NOTIFICACOES -> NotifStore.expandNotificationShade(this@MainActivity)
                     HomeGestureAction.AJUSTES -> screen = Screen.SETTINGS
-                    HomeGestureAction.TRAVAR -> {
-                        if (BuildConfig.HAS_LOCK && !NotifStore.lockScreenNow()) {
-                            openAccessibilitySettings()
-                        }
-                    }
+                    HomeGestureAction.TRAVAR -> {}
                     HomeGestureAction.CAMERA -> openCameraApp()
                 }
             }
@@ -337,6 +350,12 @@ class MainActivity : ComponentActivity() {
                 refreshWeather()
             }
 
+            LaunchedEffect(hasContactsPerm, resumeTick, permTick) {
+                if (hasContactsPerm) {
+                    contacts = loadContacts(this@MainActivity)
+                }
+            }
+
             LaunchedEffect(screen, settings.enabledNewsSources) {
                 if (screen == Screen.NEWS && news.isEmpty()) {
                     refreshNews()
@@ -356,7 +375,33 @@ class MainActivity : ComponentActivity() {
                 settings.favoritePackages.mapNotNull { map[it] }
             }
 
-            when (screen) {
+            AnimatedContent(
+                targetState = screen,
+                transitionSpec = {
+                    val ease = FastOutSlowInEasing
+                    when {
+                        initialState == Screen.HOME && targetState == Screen.DRAWER -> {
+                            (slideInVertically(tween(240, easing = ease)) { it / 3 } + fadeIn(tween(200))) togetherWith
+                                (scaleOut(targetScale = 0.95f, animationSpec = tween(200)) + fadeOut(tween(180)))
+                        }
+                        initialState == Screen.DRAWER && targetState == Screen.HOME -> {
+                            (scaleIn(initialScale = 0.95f, animationSpec = tween(220)) + fadeIn(tween(180))) togetherWith
+                                (slideOutVertically(tween(220, easing = ease)) { it / 3 } + fadeOut(tween(160)))
+                        }
+                        initialState == Screen.HOME && targetState == Screen.NEWS -> {
+                            (slideInHorizontally(tween(220, easing = ease)) { -it / 3 } + fadeIn(tween(180))) togetherWith
+                                (slideOutHorizontally(tween(200)) { it / 5 } + fadeOut(tween(160)))
+                        }
+                        initialState == Screen.NEWS && targetState == Screen.HOME -> {
+                            (slideInHorizontally(tween(220, easing = ease)) { it / 4 } + fadeIn(tween(180))) togetherWith
+                                (slideOutHorizontally(tween(200)) { -it / 3 } + fadeOut(tween(160)))
+                        }
+                        else -> fadeIn(tween(190)) togetherWith fadeOut(tween(150))
+                    }
+                },
+                label = "screenNav"
+            ) { targetScreen ->
+                when (targetScreen) {
                 Screen.WIZARD -> {
                     WizardScreen(
                         settings = settings,
@@ -415,7 +460,7 @@ class MainActivity : ComponentActivity() {
                             onOpenSettings = { screen = Screen.SETTINGS },
                             onOpenUpdate = { dev.javaijafoi.linha.data.UpdateManager.downloadAndInstall(this@MainActivity) },
                             onOpenClock = { openClockApp() },
-                            onOpenCalendar = { openCalendarApp() },
+                            onOpenCalendar = { ev -> openCalendarApp(ev) },
                             onDismissNotif = { item -> NotifStore.dismiss(item.key) },
                             onReplyNotif = { item, act, txt ->
                                 if (NotifStore.reply(this@MainActivity, act, txt)) {
@@ -452,6 +497,13 @@ class MainActivity : ComponentActivity() {
                     DrawerScreen(
                         settings = settings,
                         apps = apps,
+                        contacts = contacts,
+                        hasContactsPerm = hasContactsPerm,
+                        onRequestContactsPerm = {
+                            permLauncher.launch(arrayOf(Manifest.permission.READ_CONTACTS))
+                        },
+                        onDialContact = { phone -> openDialer(phone) },
+                        onWhatsAppContact = { digits -> openWhatsApp(digits) },
                         onLaunchApp = { entry ->
                             appsRepo.launch(entry)
                             screen = Screen.HOME
@@ -495,7 +547,7 @@ class MainActivity : ComponentActivity() {
                         hasNotifAccess = hasNotifAccess,
                         hasCalendarPerm = hasCalPerm,
                         hasLocationPerm = hasLocPerm,
-                        hasLockAccess = hasLockAccess,
+                        hasContactsPerm = hasContactsPerm,
                         actions = SettingsActions(
                             onUpdate = { fn -> settingsStore.update(fn) },
                             onResetVisual = { settingsStore.resetVisualDefaults() },
@@ -508,7 +560,9 @@ class MainActivity : ComponentActivity() {
                             onRequestLocationPerm = {
                                 permLauncher.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION))
                             },
-                            onOpenAccessibilitySettings = { openAccessibilitySettings() },
+                            onRequestContactsPerm = {
+                                permLauncher.launch(arrayOf(Manifest.permission.READ_CONTACTS))
+                            },
                             onOpenHomeSettings = { openDefaultHomeSettings() },
                             onOpenOutlook = { openOutlookApp() },
                             onAddIcsFeed = { name, url -> addIcsFeed(name, url) },
@@ -521,18 +575,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        }
     }
 
     private fun openNotificationListenerSettings() {
         try {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-        } catch (_: Throwable) {
-        }
-    }
-
-    private fun openAccessibilitySettings() {
-        try {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         } catch (_: Throwable) {
         }
     }
@@ -551,13 +599,42 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun openCalendarApp() {
-        try {
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                data = CalendarContract.CONTENT_URI.buildUpon().appendPath("time").build()
+    private fun openCalendarApp(event: CalEvent? = null) {
+        if (event != null && event.calendarId > 0L && event.id > 0L) {
+            try {
+                val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, event.id)
+                val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                    putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, event.startMs)
+                    if (event.endMs > event.startMs) {
+                        putExtra(CalendarContract.EXTRA_EVENT_END_TIME, event.endMs)
+                    }
+                }
+                startActivity(intent)
+                return
+            } catch (_: Throwable) {
             }
-            startActivity(intent)
+        }
+        try {
+            val builder = CalendarContract.CONTENT_URI.buildUpon().appendPath("time")
+            if (event != null) builder.appendPath(event.startMs.toString())
+            startActivity(Intent(Intent.ACTION_VIEW, builder.build()))
         } catch (_: Throwable) {
+        }
+    }
+
+    private fun openDialer(phone: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(phone)}")))
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun openWhatsApp(digits: String) {
+        val clean = if (digits.length in 10..11) "55$digits" else digits
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$clean")))
+        } catch (_: Throwable) {
+            openDialer(digits)
         }
     }
 

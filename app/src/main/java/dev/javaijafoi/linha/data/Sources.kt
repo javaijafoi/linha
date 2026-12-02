@@ -382,11 +382,28 @@ private fun queryInstances(
     return events
 }
 
+private fun isClockPackage(context: Context, pkg: String): Boolean {
+    if (pkg.contains("clock", ignoreCase = true)) return true
+    return try {
+        val r = context.packageManager.resolveActivity(
+            android.content.Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS), 0
+        )
+        r?.activityInfo?.packageName == pkg
+    } catch (_: Throwable) {
+        false
+    }
+}
+
 fun loadNextAlarm(context: Context): AlarmInfo? {
     return try {
         val am = context.getSystemService(AlarmManager::class.java)
         val info = am?.nextAlarmClock ?: return null
         if (info.triggerTime <= System.currentTimeMillis()) return null
+        // Só conta alarme de verdade, criado pelo app de relógio. O Calendário da Xiaomi
+        // registra um "despertador" técnico à meia-noite (com.miui.action.MIDNIGHT) que
+        // aparecia como "Alarme 00:00".
+        val creator = info.showIntent?.creatorPackage
+        if (creator != null && !isClockPackage(context, creator)) return null
         AlarmInfo(triggerMs = info.triggerTime, showIntent = info.showIntent)
     } catch (_: Throwable) {
         null

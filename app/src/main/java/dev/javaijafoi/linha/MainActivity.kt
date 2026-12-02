@@ -75,6 +75,7 @@ import dev.javaijafoi.linha.data.loadEventsInRange
 import dev.javaijafoi.linha.data.loadIcsEvents
 import dev.javaijafoi.linha.data.loadNews
 import dev.javaijafoi.linha.data.loadNextAlarm
+import dev.javaijafoi.linha.data.loadCachedWeather
 import dev.javaijafoi.linha.data.loadWeather
 import dev.javaijafoi.linha.ui.DrawerScreen
 import dev.javaijafoi.linha.ui.HomeActions
@@ -283,10 +284,35 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            var weatherLoading by remember { mutableStateOf(false) }
+            var lastWeatherTryMs by remember { mutableLongStateOf(0L) }
             fun refreshWeather() {
+                if (weatherLoading) return
+                weatherLoading = true
+                lastWeatherTryMs = System.currentTimeMillis()
                 scope.launch {
-                    loadWeather(this@MainActivity)?.let { weather = it }
+                    try {
+                        loadWeather(this@MainActivity)?.let { weather = it }
+                    } finally {
+                        weatherLoading = false
+                    }
                 }
+            }
+
+            /** Clima velho (mais de 15 min) ou sem clima: tenta de novo, no máximo a cada 2 min. */
+            fun refreshWeatherIfStale() {
+                val now = System.currentTimeMillis()
+                val stale = now - (weather?.fetchedMs ?: 0L) > 15 * 60_000L
+                if (stale && now - lastWeatherTryMs > 2 * 60_000L) refreshWeather()
+            }
+
+            /** Puxa tudo de novo: alarme, agenda, notificações e (se velho) clima. */
+            fun refreshAllData() {
+                nowMs = System.currentTimeMillis()
+                NotifStore.refreshFromListener()
+                alarm = loadNextAlarm(this@MainActivity)
+                refreshEventsAndCalendars()
+                refreshWeatherIfStale()
             }
 
             fun refreshNews() {
@@ -306,13 +332,9 @@ class MainActivity : ComponentActivity() {
             DisposableEffect(lifecycleOwner) {
                 val observer = LifecycleEventObserver { _, ev ->
                     if (ev == Lifecycle.Event.ON_RESUME) {
-                        nowMs = System.currentTimeMillis()
-                        resumeTick = nowMs
-                        NotifStore.refreshFromListener()
-                        alarm = loadNextAlarm(this@MainActivity)
-                        refreshEventsAndCalendars()
-                        // Clima velho (ou de ontem) faz a previsão não bater com os dias da agenda.
-                        if (nowMs - (weather?.fetchedMs ?: 0L) > 30 * 60_000L) refreshWeather()
+                        resumeTick = System.currentTimeMillis()
+                        lastWeatherTryMs = 0L // ao voltar para o launcher, pode tentar o clima na hora
+                        refreshAllData()
                     }
                 }
                 lifecycleOwner.lifecycle.addObserver(observer)
@@ -340,12 +362,31 @@ class MainActivity : ComponentActivity() {
             // Periodic clock + weather refresh
             LaunchedEffect(Unit) {
                 alarm = loadNextAlarm(this@MainActivity)
+                // Abre já com a última previsão salva e busca a nova em seguida.
+                if (weather == null) loadCachedWeather(this@MainActivity)?.let { if (weather == null) weather = it }
                 refreshWeather()
+                var lastDay = Calendar.getInstance().get(Calendar.DAY_OF_YEAR)
                 while (true) {
                     delay(30_000L)
                     nowMs = System.currentTimeMillis()
-                    if (nowMs - (weather?.fetchedMs ?: nowMs) > 60 * 60_000L) refreshWeather()
+                    val day = Calendar.getInstance().get(Calendar.DAY_OF_YEAR)
+                    if (day != lastDay) {
+                        // Virou o dia: agenda, alarme e previsão mudam de dia.
+                        lastDay = day
+                        lastWeatherTryMs = 0L
+                        weather = weather?.copy(fetchedMs = 0L)
+                        refreshAllData()
+                    } else {
+                        refreshWeatherIfStale()
+                    }
                 }
+            }
+
+            // Voltar para a home (da gaveta, Ajustes, notícias) também atualiza os dados.
+            var lastScreen by remember { mutableStateOf(screen) }
+            LaunchedEffect(screen) {
+                if (screen == Screen.HOME && lastScreen != Screen.HOME) refreshAllData()
+                lastScreen = screen
             }
 
             LaunchedEffect(

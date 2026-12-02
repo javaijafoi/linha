@@ -1187,6 +1187,10 @@ private fun HomeHeader(
             append("\n")
             withStyle(SpanStyle(color = pal.dim, fontSize = 10.5.sp)) {
                 append(weather.cityLabel)
+                // Previsão antiga (sem internet): mostra de quando é, para não enganar.
+                if (weather.fetchedMs > 0L && nowMs - weather.fetchedMs > 60 * 60_000L) {
+                    append(" · de ${formatHHmm(weather.fetchedMs)}")
+                }
             }
         }
     }

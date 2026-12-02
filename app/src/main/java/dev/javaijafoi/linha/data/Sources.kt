@@ -429,8 +429,42 @@ suspend fun loadWeather(context: Context): Weather? = withContext(Dispatchers.IO
         "&daily=temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max" +
         "&forecast_days=8&timezone=auto"
 
+    val body = httpGet(url) ?: return@withContext null
+    val fetchedMs = System.currentTimeMillis()
+    val parsed = parseWeather(body, cityLabel, fetchedMs)
+    if (parsed != null) {
+        try {
+            context.getSharedPreferences(WEATHER_PREFS, Context.MODE_PRIVATE).edit()
+                .putString("body", body)
+                .putString("city", cityLabel)
+                .putLong("fetched", fetchedMs)
+                .apply()
+        } catch (_: Throwable) {
+        }
+    }
+    parsed
+}
+
+private const val WEATHER_PREFS = "linha_weather"
+
+/**
+ * Última previsão salva, para a home já abrir com clima (sem esperar a rede).
+ * Só vale se tiver menos de 12 h.
+ */
+suspend fun loadCachedWeather(context: Context): Weather? = withContext(Dispatchers.IO) {
     try {
-        val body = httpGet(url) ?: return@withContext null
+        val prefs = context.getSharedPreferences(WEATHER_PREFS, Context.MODE_PRIVATE)
+        val body = prefs.getString("body", null) ?: return@withContext null
+        val fetched = prefs.getLong("fetched", 0L)
+        if (System.currentTimeMillis() - fetched > 12 * 60 * 60_000L) return@withContext null
+        parseWeather(body, prefs.getString("city", null) ?: "sua região", fetched)
+    } catch (_: Throwable) {
+        null
+    }
+}
+
+private fun parseWeather(body: String, cityLabel: String, fetchedMs: Long): Weather? {
+    return try {
         val json = JSONObject(body)
         val current = json.getJSONObject("current")
         val tempC = current.getDouble("temperature_2m").roundToInt()
@@ -520,7 +554,7 @@ suspend fun loadWeather(context: Context): Weather? = withContext(Dispatchers.IO
             heatAlertText = if (rainAlert == null) heatAlert?.let { "Calor de ${it.tempC}° no pico" } else null,
             cityLabel = cityLabel,
             days = daysAdj,
-            fetchedMs = nowMs,
+            fetchedMs = fetchedMs,
             hoursByDay = allHours.groupBy {
                 SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date(it.epochMs))
             }.mapValues { (_, hs) ->

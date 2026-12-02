@@ -330,7 +330,7 @@ class SettingsStore(context: Context) {
             discoverButton = prefs.getBoolean("discover_button", true),
             hideOngoingNotifs = prefs.getBoolean("hide_ongoing_notifs", true),
             favoriteContacts = (prefs.getString("favorite_contacts", "") ?: "")
-                .split(',').map { it.trim() }.filter { it.isNotEmpty() },
+                .split(',').map { it.trim().substringBefore(':') }.filter { it.isNotEmpty() }.distinct(),
             wizardDone = prefs.getBoolean("wizard_done", false),
             favoritePackages = favs,
             selectedCalendarIds = calIds,

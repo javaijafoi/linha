@@ -97,6 +97,23 @@ fun dayWeatherText(wx: dev.javaijafoi.linha.data.DayWeather): String {
     return "${wx.minC}° a ${wx.maxC}°$extra"
 }
 
+/** Nomes de agenda que não dizem nada (a agenda padrão da conta). */
+private val GENERIC_CAL_NAMES = setOf("calendar", "agenda", "calendário", "calendario", "meu calendário", "my calendar", "principal")
+
+/** "Reuniões do Microsoft Teams" -> "Teams"; nome padrão de agenda ou e-mail -> vazio. */
+fun shortCalendarLabel(raw: String): String {
+    val t = raw.trim()
+    if (t.isEmpty()) return ""
+    if (t.contains("Microsoft Teams", ignoreCase = true)) return "Teams"
+    if (t.contains("Google Meet", ignoreCase = true)) return "Meet"
+    if (t.lowercase() in GENERIC_CAL_NAMES || t.contains('@')) return ""
+    return t
+}
+
+/** Título vazio ou só pontuação ("." ) vira "(sem título)". */
+fun cleanEventTitle(raw: String): String =
+    if (raw.any { it.isLetterOrDigit() }) raw.trim() else "(sem título)"
+
 private fun eventToEntry(ev: CalEvent, nowMs: Long): Entry {
     val timeStr = if (ev.allDay) "dia" else formatHHmm(ev.startMs)
     val sub = buildString {
@@ -106,19 +123,25 @@ private fun eventToEntry(ev: CalEvent, nowMs: Long): Entry {
         } else if (!ev.allDay && ev.startMs <= nowMs && ev.endMs > nowMs) {
             append("acontecendo agora")
         }
-        if (ev.location.isNotBlank()) {
-            if (isNotEmpty()) append(" · ")
-            append(ev.location)
+        val loc = when {
+            ev.location.startsWith("http") -> ""
+            ev.location.contains("Microsoft Teams", ignoreCase = true) -> "Teams"
+            else -> ev.location.trim()
         }
-        if (ev.calendarName.isNotBlank() && isEmpty()) {
-            append(ev.calendarName)
+        if (loc.isNotBlank()) {
+            if (isNotEmpty()) append(" · ")
+            append(loc)
+        }
+        val cal = shortCalendarLabel(ev.calendarName)
+        if (cal.isNotBlank() && isEmpty()) {
+            append(cal)
         }
     }
     return Entry(
         id = "ev:${ev.id}:${ev.startMs}",
         kind = Kind.EVENT,
         timeLabel = timeStr,
-        title = ev.title,
+        title = cleanEventTitle(ev.title),
         subtitle = sub,
         sortMs = ev.startMs,
         event = ev,
@@ -134,7 +157,8 @@ fun buildTimeline(
     weather: Weather?,
     alarm: AlarmInfo?,
     horizonDays: Int = 2,
-    pinnedDayKey: String? = null
+    pinnedDayKey: String? = null,
+    hideAlarmWithinMs: Long = 0L
 ): TimelineModel {
     val windowMs = settings.pastHours * 3_600_000L
     val unmuted = notifs.filter { it.packageName !in settings.mutedNotifPackages }
@@ -204,7 +228,7 @@ fun buildTimeline(
         }
     }
 
-    if (alarm != null && alarm.triggerMs > nowMs) {
+    if (alarm != null && alarm.triggerMs > nowMs && alarm.triggerMs - nowMs > hideAlarmWithinMs) {
         val diffH = ((alarm.triggerMs - nowMs) / 3_600_000L).toInt()
         val diffM = (((alarm.triggerMs - nowMs) % 3_600_000L) / 60_000L).toInt()
         val sleepSub = if (diffH >= 1) "em ${diffH}h${diffM.toString().padStart(2, '0')}" else "em $diffM min"

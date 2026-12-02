@@ -14,6 +14,16 @@ import android.provider.CalendarContract
 import android.provider.MediaStore
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -137,6 +147,7 @@ class MainActivity : ComponentActivity() {
             var newsLoading by remember { mutableStateOf(false) }
             var newsUpdatedMs by remember { mutableStateOf<Long?>(null) }
             var resumeTick by remember { mutableLongStateOf(0L) }
+            var lastMuted by remember { mutableStateOf<Pair<String, String>?>(null) }
             val updateState by dev.javaijafoi.linha.data.UpdateManager.state.collectAsState()
             LaunchedEffect(resumeTick) { dev.javaijafoi.linha.data.UpdateManager.check() }
             // Botão Início volta sempre para a home (menos durante o assistente).
@@ -357,8 +368,34 @@ class MainActivity : ComponentActivity() {
                 NotifStore.hideOngoing = settings.hideOngoingNotifs
             }
 
-            LaunchedEffect(hasContactsPerm, resumeTick, permTick) {
+            // Contatos: lê uma vez e de novo só quando a agenda do celular muda.
+            var contactsTick by remember { mutableLongStateOf(0L) }
+            DisposableEffect(hasContactsPerm) {
+                val observer = object : android.database.ContentObserver(
+                    android.os.Handler(android.os.Looper.getMainLooper())
+                ) {
+                    override fun onChange(selfChange: Boolean) {
+                        contactsTick = System.currentTimeMillis()
+                    }
+                }
                 if (hasContactsPerm) {
+                    try {
+                        contentResolver.registerContentObserver(
+                            android.provider.ContactsContract.Contacts.CONTENT_URI, true, observer
+                        )
+                    } catch (_: Throwable) {
+                    }
+                }
+                onDispose {
+                    try {
+                        contentResolver.unregisterContentObserver(observer)
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+            LaunchedEffect(hasContactsPerm, contactsTick, permTick) {
+                if (hasContactsPerm) {
+                    if (contactsTick > 0L) delay(1_500L) // junta várias mudanças seguidas
                     contacts = loadContacts(this@MainActivity)
                 }
             }
@@ -384,6 +421,7 @@ class MainActivity : ComponentActivity() {
                 settings.favoritePackages.mapNotNull { map[it] }
             }
 
+            Box(modifier = androidx.compose.ui.Modifier.fillMaxSize()) {
             AnimatedContent(
                 targetState = screen,
                 transitionSpec = {
@@ -478,6 +516,9 @@ class MainActivity : ComponentActivity() {
                             },
                             onMuteApp = { pkg ->
                                 settingsStore.update { it.copy(mutedNotifPackages = it.mutedNotifPackages + pkg) }
+                                val label = apps.firstOrNull { it.packageName == pkg }?.label
+                                    ?: notifs.firstOrNull { it.packageName == pkg }?.appName ?: pkg
+                                lastMuted = pkg to label
                             },
                             onLaunchApp = { entry -> appsRepo.launch(entry) },
                             onOpenNotifPermission = { openNotificationListenerSettings() },
@@ -591,6 +632,43 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+
+            // "App silenciado · Desfazer" por 5 segundos depois de silenciar.
+            val muted = lastMuted
+            if (muted != null) {
+                LaunchedEffect(muted) {
+                    delay(5_000L)
+                    if (lastMuted == muted) lastMuted = null
+                }
+                androidx.compose.foundation.layout.Row(
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    modifier = androidx.compose.ui.Modifier
+                        .align(androidx.compose.ui.Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 90.dp)
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                        .background(androidx.compose.ui.graphics.Color(0xFF26272B))
+                        .padding(horizontal = 14.dp, vertical = 9.dp)
+                ) {
+                    androidx.compose.material3.Text(
+                        "${muted.second} silenciado",
+                        color = androidx.compose.ui.graphics.Color.White,
+                        fontSize = 13.sp
+                    )
+                    androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.width(14.dp))
+                    androidx.compose.material3.Text(
+                        "Desfazer",
+                        color = androidx.compose.ui.graphics.Color(0xFFFF8A3D),
+                        fontSize = 13.sp,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                        modifier = androidx.compose.ui.Modifier.clickable {
+                            settingsStore.update { it.copy(mutedNotifPackages = it.mutedNotifPackages - muted.first) }
+                            lastMuted = null
+                        }
+                    )
+                }
+            }
+            }
         }
     }
 

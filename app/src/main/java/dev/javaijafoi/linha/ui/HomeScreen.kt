@@ -52,7 +52,8 @@ import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Send
-import androidx.compose.material.icons.rounded.Newspaper
+import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -186,7 +187,9 @@ fun HomeScreen(
             weather = data.weather,
             alarm = data.alarm,
             horizonDays = data.loadedDays,
-            pinnedDayKey = pinnedDayKey
+            pinnedDayKey = pinnedDayKey,
+            // Na última hora o alarme já aparece no cartão do topo: não repete na lista.
+            hideAlarmWithinMs = 60 * 60_000L
         )
     }
     var expandedNotifId by remember { mutableStateOf<String?>(null) }
@@ -442,30 +445,37 @@ fun HomeScreen(
         val alarm = data.alarm
         if (alarm != null && alarm.triggerMs - data.nowMs in 1..(60 * 60_000L)) {
             val minLeft = ((alarm.triggerMs - data.nowMs) / 60_000L).coerceAtLeast(1)
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(pal.accent.copy(alpha = 0.14f))
-                    .border(1.dp, pal.accent.copy(alpha = 0.38f), RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(pal.accent.copy(alpha = 0.12f))
+                    .border(1.dp, pal.accent.copy(alpha = 0.32f), RoundedCornerShape(12.dp))
                     .clickable { actions.onOpenClock() }
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
             ) {
-                Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.Alarm,
+                        contentDescription = null,
+                        tint = pal.accent,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
                     Text(
                         text = formatHHmm(alarm.triggerMs),
                         color = pal.accent,
-                        fontFamily = pal.primaryFont,
-                        fontSize = 22.sp,
+                        fontFamily = pal.timeFont,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Medium
                     )
                     Text(
-                        text = "alarme em $minLeft min",
+                        text = "  ·  alarme em $minLeft min",
                         color = pal.muted,
-                        fontSize = 11.5.sp
+                        fontSize = 12.sp
                     )
                 }
                 Box(
@@ -1126,6 +1136,10 @@ private fun HomeHeader(
                 append("${weather.tempC}° ")
             }
             append(weather.desc)
+            append("\n")
+            withStyle(SpanStyle(color = pal.dim, fontSize = 10.5.sp)) {
+                append(weather.cityLabel)
+            }
         }
     }
     val clockWeight = when {
@@ -1173,7 +1187,7 @@ private fun HomeHeader(
             ) {
                 if (onOpenDiscover != null) {
                     Icon(
-                        imageVector = Icons.Rounded.Newspaper,
+                        imageVector = Icons.Rounded.Explore,
                         contentDescription = "Google Discover",
                         tint = pal.dim.copy(alpha = 0.7f),
                         modifier = Modifier
@@ -1221,7 +1235,7 @@ private fun HomeHeader(
                 )
                 if (onOpenDiscover != null) {
                     Icon(
-                        imageVector = Icons.Rounded.Newspaper,
+                        imageVector = Icons.Rounded.Explore,
                         contentDescription = "Google Discover",
                         tint = pal.dim.copy(alpha = 0.7f),
                         modifier = Modifier
@@ -1531,6 +1545,31 @@ private fun EntryTitleRow(entry: Entry, titleColor: Color, pal: Pal) {
                     .padding(horizontal = 5.dp, vertical = 1.dp)
             ) {
                 Text("${entry.count}", color = pal.ink, fontSize = 10.sp)
+            }
+        }
+        // Reunião com link: botão "Entrar" de 10 min antes até o fim.
+        val ev = entry.event
+        val url = ev?.meetingUrl
+        val now = System.currentTimeMillis()
+        if (ev != null && url != null && now >= ev.startMs - 10 * 60_000L && now < ev.endMs) {
+            val ctx = LocalContext.current
+            Spacer(Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(pal.accent)
+                    .clickable {
+                        try {
+                            ctx.startActivity(
+                                android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        } catch (_: Throwable) {
+                        }
+                    }
+                    .padding(horizontal = 9.dp, vertical = 3.dp)
+            ) {
+                Text("Entrar", color = Color.Black, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }

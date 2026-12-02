@@ -1,6 +1,9 @@
 package dev.javaijafoi.linha.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -607,6 +610,8 @@ private fun SettingGroup(
     pal: Pal,
     content: @Composable () -> Unit
 ) {
+    // Grupos começam fechados; um toque no título abre (a tela fica curta e fácil de achar as coisas).
+    var open by androidx.compose.runtime.saveable.rememberSaveable(title) { androidx.compose.runtime.mutableStateOf(false) }
     Column(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier
@@ -614,10 +619,26 @@ private fun SettingGroup(
             .clip(RoundedCornerShape(14.dp))
             .background(cardBg)
             .border(1.dp, borderColor, RoundedCornerShape(14.dp))
-            .padding(14.dp)
+            .animateContentSize()
     ) {
-        Text(title, color = pal.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-        content()
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { open = !open }
+                .padding(14.dp)
+        ) {
+            Text(title, color = pal.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text(if (open) "▴" else "▾", color = pal.muted, fontSize = 14.sp)
+        }
+        if (open) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp)
+            ) {
+                content()
+            }
+        }
     }
 }
 

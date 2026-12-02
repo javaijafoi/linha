@@ -132,7 +132,7 @@ fun CalendarPickerSection(
         if (showEmpty) sortedCalendars else sortedCalendars - emptyCalendars.toSet()
     }
     val toggleEmptyLabel = if (showEmpty) "Esconder agendas vazias"
-    else "+ ${emptyCalendars.size} ${if (emptyCalendars.size == 1) "agenda vazia" else "agendas vazias"}"
+    else "+ ${emptyCalendars.size} ${if (emptyCalendars.size == 1) "agenda" else "agendas"} sem eventos nas próximas 2 semanas"
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // Live aggregated preview card

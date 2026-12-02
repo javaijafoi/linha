@@ -43,8 +43,17 @@ data class CalEvent(
     val allDay: Boolean,
     val location: String,
     val calendarName: String,
-    val calendarColor: Int
+    val calendarColor: Int,
+    /** Link de reunião (Teams, Meet, Zoom) achado no local ou na descrição. */
+    val meetingUrl: String? = null
 )
+
+private val MEETING_URL = Regex(
+    "https://(teams\\.microsoft\\.com/l/meetup-join/|teams\\.live\\.com/meet/|meet\\.google\\.com/|[\\w.-]*zoom\\.us/j/)[^\\s<>\"')]+"
+)
+
+fun findMeetingUrl(vararg texts: String?): String? =
+    texts.firstNotNullOfOrNull { t -> t?.let { MEETING_URL.find(it)?.value } }
 
 data class AlarmInfo(
     val triggerMs: Long,
@@ -110,8 +119,14 @@ data class ContactEntry(
     val digits: String,
     /** Chave estável para favoritar: "contactId:últimos8dígitos". */
     val favKey: String = "",
-    val photoUri: String? = null
-)
+    val photoUri: String? = null,
+    /** Todos os números da pessoa (uma linha por pessoa na busca). */
+    val phones: List<String> = emptyList(),
+    /** Número com WhatsApp, quando a agenda sabe (null = sem WhatsApp conhecido). */
+    val whatsappDigits: String? = null
+) {
+    val hasWhatsApp: Boolean get() = whatsappDigits != null
+}
 
 val ALL_NEWS_SOURCES = listOf(
     NewsSourceDef("g1", "g1", "https://g1.globo.com/rss/g1/"),
@@ -138,41 +153,72 @@ suspend fun loadContacts(context: Context): List<ContactEntry> = withContext(Dis
         ContactsContract.CommonDataKinds.Phone.NUMBER,
         ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI
     )
-    val seen = hashSetOf<String>()
-    val result = mutableListOf<ContactEntry>()
+
+    // Números com WhatsApp (o WhatsApp grava "5511999999999@s.whatsapp.net" na agenda).
+    val waByContact = hashMapOf<Long, MutableList<String>>()
+    try {
+        context.contentResolver.query(
+            ContactsContract.Data.CONTENT_URI,
+            arrayOf(ContactsContract.Data.CONTACT_ID, ContactsContract.Data.DATA1),
+            "${ContactsContract.Data.MIMETYPE} = ?",
+            arrayOf("vnd.android.cursor.item/vnd.com.whatsapp.profile"),
+            null
+        )?.use { c ->
+            while (c.moveToNext()) {
+                val digits = c.getString(1)?.substringBefore('@')?.filter { it.isDigit() }.orEmpty()
+                if (digits.isNotEmpty()) waByContact.getOrPut(c.getLong(0)) { mutableListOf() } += digits
+            }
+        }
+    } catch (_: Throwable) {
+    }
+
+    class Acc(val cid: Long, val name: String, val photo: String?) {
+        val phones = linkedMapOf<String, String>() // últimos 8 dígitos -> número como está na agenda
+    }
+    val byContact = linkedMapOf<Long, Acc>()
     try {
         context.contentResolver.query(
             ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
             projection,
             null,
             null,
-            "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC"
+            null
         )?.use { c ->
-            while (c.moveToNext() && result.size < 20000) {
+            while (c.moveToNext()) {
                 val cid = c.getLong(0)
                 val name = c.getString(1)?.trim().orEmpty()
                 val phone = c.getString(2)?.trim().orEmpty()
-                val photo = c.getString(3)?.takeIf { it.isNotBlank() }
                 if (name.isEmpty() || phone.isEmpty()) continue
                 val digits = phone.filter { it.isDigit() }
                 if (digits.isEmpty()) continue
-                val norm = normalizeSearchText(name)
-                val dedupKey = "$norm:${digits.takeLast(8)}"
-                if (!seen.add(dedupKey)) continue
-                result += ContactEntry(
-                    id = "$cid:${digits.takeLast(8)}:${result.size}",
-                    name = name,
-                    normalizedName = norm,
-                    phone = phone,
-                    digits = digits,
-                    favKey = "$cid:${digits.takeLast(8)}",
-                    photoUri = photo
-                )
+                val acc = byContact.getOrPut(cid) { Acc(cid, name, c.getString(3)?.takeIf { it.isNotBlank() }) }
+                acc.phones.putIfAbsent(digits.takeLast(8), phone)
             }
         }
     } catch (_: Throwable) {
     }
-    result.sortedBy { it.normalizedName }
+
+    byContact.values.map { acc ->
+        val phones = acc.phones.values.toList()
+        val wa = waByContact[acc.cid].orEmpty()
+        // Número principal: o que tem WhatsApp, senão o primeiro.
+        val primary = phones.firstOrNull { p ->
+            val d = p.filter { it.isDigit() }
+            wa.any { it.endsWith(d.takeLast(8)) }
+        } ?: phones.first()
+        val primaryDigits = primary.filter { it.isDigit() }
+        ContactEntry(
+            id = acc.cid.toString(),
+            name = acc.name,
+            normalizedName = normalizeSearchText(acc.name),
+            phone = primary,
+            digits = primaryDigits,
+            favKey = acc.cid.toString(),
+            photoUri = acc.photo,
+            phones = phones,
+            whatsappDigits = wa.firstOrNull { it.endsWith(primaryDigits.takeLast(8)) } ?: wa.firstOrNull()
+        )
+    }.sortedBy { it.normalizedName }
 }
 
 suspend fun loadCalendars(context: Context): List<CalendarAccount> = withContext(Dispatchers.IO) {
@@ -291,7 +337,8 @@ private fun queryInstances(
         CalendarContract.Instances.EVENT_LOCATION,
         CalendarContract.Instances.CALENDAR_DISPLAY_NAME,
         CalendarContract.Instances.CALENDAR_COLOR,
-        CalendarContract.Instances.VISIBLE
+        CalendarContract.Instances.VISIBLE,
+        CalendarContract.Instances.DESCRIPTION
     )
 
     val events = mutableListOf<CalEvent>()
@@ -325,7 +372,8 @@ private fun queryInstances(
                     allDay = allDay,
                     location = location,
                     calendarName = calName,
-                    calendarColor = calColor
+                    calendarColor = calColor,
+                    meetingUrl = findMeetingUrl(location, c.getString(10))
                 )
             }
         }
@@ -349,7 +397,11 @@ suspend fun loadWeather(context: Context): Weather? = withContext(Dispatchers.IO
     val coords = resolveCoarseCoords(context)
     val lat = coords?.first ?: -23.5505
     val lon = coords?.second ?: -46.6333
-    val cityLabel = if (coords != null) "Local" else "São Paulo"
+    val cityLabel = if (coords != null) {
+        cityNameFor(context, coords.first, coords.second) ?: "sua região"
+    } else {
+        "São Paulo · sem localização"
+    }
 
     val url = "https://api.open-meteo.com/v1/forecast" +
         "?latitude=$lat&longitude=$lon" +
@@ -412,6 +464,21 @@ suspend fun loadWeather(context: Context): Weather? = withContext(Dispatchers.IO
         }
 
         val upcoming = allHours.filter { it.epochMs >= nowMs - 30 * 60_000L }
+
+        // Hoje: mínima/máxima do que ainda falta do dia (a manhã que já passou não conta).
+        val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date(nowMs))
+        val restOfToday = allHours.filter {
+            it.epochMs >= nowMs - 60 * 60_000L &&
+                SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date(it.epochMs)) == todayKey
+        }
+        val daysAdj = if (restOfToday.size >= 2) {
+            days.map { d ->
+                if (d.dayKey == todayKey) d.copy(
+                    minC = minOf(restOfToday.minOf { it.tempC }, tempC),
+                    maxC = maxOf(restOfToday.maxOf { it.tempC }, tempC)
+                ) else d
+            }
+        } else days
         val strip = upcoming.filterIndexed { index, _ -> index % 2 == 0 }.take(5)
 
         val endOfToday = Calendar.getInstance().apply {
@@ -433,12 +500,22 @@ suspend fun loadWeather(context: Context): Weather? = withContext(Dispatchers.IO
             heatAlertEpochMs = if (rainAlert == null) heatAlert?.epochMs else null,
             heatAlertText = if (rainAlert == null) heatAlert?.let { "Calor de ${it.tempC}° no pico" } else null,
             cityLabel = cityLabel,
-            days = days,
+            days = daysAdj,
             fetchedMs = nowMs
         )
     } catch (_: Throwable) {
         null
     }
+}
+
+/** Nome da cidade pela coordenada (Geocoder do sistema); null se não der. */
+@Suppress("DEPRECATION")
+private fun cityNameFor(context: Context, lat: Double, lon: Double): String? = try {
+    val geo = android.location.Geocoder(context, Locale("pt", "BR"))
+    val a = geo.getFromLocation(lat, lon, 1)?.firstOrNull()
+    (a?.locality ?: a?.subAdminArea ?: a?.adminArea)?.takeIf { it.isNotBlank() }
+} catch (_: Throwable) {
+    null
 }
 
 private fun resolveCoarseCoords(context: Context): Pair<Double, Double>? {

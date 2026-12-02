@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Icon
@@ -180,12 +181,22 @@ fun AgendaDayStrip(
                     val wx = weather?.dayFor(key)
                     if (weather != null && weather.days.isNotEmpty()) {
                         Spacer(Modifier.height(1.dp))
-                        Text(
-                            text = wx?.let { "${it.maxC}°" } ?: " ",
-                            color = if (wx?.isRain == true) pal.rain else pal.dim,
-                            fontFamily = pal.timeFont,
-                            fontSize = 9.sp
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = wx?.let { "${it.maxC}°" } ?: " ",
+                                color = pal.dim,
+                                fontFamily = pal.timeFont,
+                                fontSize = 9.sp
+                            )
+                            if (wx?.isRain == true) {
+                                Icon(
+                                    imageVector = Icons.Rounded.WaterDrop,
+                                    contentDescription = "chuva",
+                                    tint = pal.rain,
+                                    modifier = Modifier.size(8.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }

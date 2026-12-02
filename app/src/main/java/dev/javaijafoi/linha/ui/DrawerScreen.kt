@@ -157,8 +157,14 @@ fun DrawerScreen(
             } else {
                 emptyList()
             }
-            (prefix + contains + byPhone).take(5)
+            (prefix + contains + byPhone).take(8)
         }
+    }
+
+    // Toque numa pessoa: WhatsApp se ela tiver, senão telefone.
+    fun openContactPrimary(c: ContactEntry) {
+        val wa = c.whatsappDigits
+        if (wa != null) onWhatsAppContact(wa) else onDialContact(c.phone)
     }
 
     fun triggerDrawerAction(action: DrawerGestureAction) {
@@ -251,7 +257,16 @@ fun DrawerScreen(
                     cursorBrush = SolidColor(pal.accent),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = {
-                        searchResults.firstOrNull()?.let { onLaunchApp(it) }
+                        // Enter abre o primeiro resultado: app cujo nome começa com o texto,
+                        // senão a primeira pessoa, senão o primeiro app.
+                        val q = normalizeSearchText(query)
+                        val app = searchResults.firstOrNull()
+                        val person = contactResults.firstOrNull()
+                        when {
+                            app != null && app.normalizedLabel.startsWith(q) -> onLaunchApp(app)
+                            person != null -> openContactPrimary(person)
+                            app != null -> onLaunchApp(app)
+                        }
                     }),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -320,7 +335,11 @@ fun DrawerScreen(
                                 haptic = haptic,
                                 isFavorite = contact.favKey in settings.favoriteContacts,
                                 onDial = { onDialContact(contact.phone) },
-                                onWhatsApp = { onWhatsAppContact(contact.digits) },
+                                onWhatsApp = { onWhatsAppContact(contact.whatsappDigits ?: contact.digits) },
+                                onClick = {
+                                    haptic(HapticKind.CONFIRM)
+                                    openContactPrimary(contact)
+                                },
                                 onLongClick = {
                                     haptic(HapticKind.LONG_PRESS)
                                     contactTarget = contact
@@ -472,7 +491,8 @@ fun DrawerScreen(
                                     showPhotos = settings.drawerFormat != DrawerFormat.LISTA,
                                     pal = pal,
                                     haptic = haptic,
-                                    onOpen = { contactTarget = it }
+                                    onOpen = { openContactPrimary(it) },
+                                    onLongPress = { contactTarget = it }
                                 )
                                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                                     AppCollection(
@@ -563,8 +583,8 @@ fun DrawerScreen(
             isFavorite = c.favKey in settings.favoriteContacts,
             pal = pal,
             onDismiss = { contactTarget = null },
-            onDial = { onDialContact(c.phone) },
-            onWhatsApp = { onWhatsAppContact(c.digits) },
+            onDial = { phone -> onDialContact(phone) },
+            onWhatsApp = { onWhatsAppContact(c.whatsappDigits ?: c.digits) },
             onToggleFavorite = {
                 haptic(HapticKind.CONFIRM)
                 onToggleFavoriteContact(c.favKey)
@@ -616,6 +636,7 @@ private fun ContactResultRow(
     isFavorite: Boolean,
     onDial: () -> Unit,
     onWhatsApp: () -> Unit,
+    onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
     Row(
@@ -623,7 +644,7 @@ private fun ContactResultRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .combinedClickable(onClick = onLongClick, onLongClick = onLongClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(vertical = 7.dp)
     ) {
         ContactAvatar(contact, pal, 34.dp)
@@ -639,7 +660,7 @@ private fun ContactResultRow(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = contact.phone,
+                text = if (contact.phones.size > 1) "${contact.phone} · +${contact.phones.size - 1}" else contact.phone,
                 color = pal.muted,
                 fontFamily = pal.timeFont,
                 fontSize = 11.5.sp,
@@ -665,6 +686,7 @@ private fun ContactResultRow(
             Spacer(Modifier.width(4.dp))
             Text("Ligar", color = pal.ink, fontSize = 11.5.sp)
         }
+        if (contact.hasWhatsApp) {
         Spacer(Modifier.width(6.dp))
         Box(
             modifier = Modifier
@@ -679,6 +701,7 @@ private fun ContactResultRow(
                 .padding(horizontal = 9.dp, vertical = 6.dp)
         ) {
             Text("WhatsApp", color = pal.accent, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+        }
         }
     }
 }

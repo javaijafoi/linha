@@ -106,7 +106,8 @@ fun FavoriteContactsBlock(
     showPhotos: Boolean,
     pal: Pal,
     haptic: (HapticKind) -> Unit,
-    onOpen: (ContactEntry) -> Unit
+    onOpen: (ContactEntry) -> Unit,
+    onLongPress: (ContactEntry) -> Unit
 ) {
     if (contacts.isEmpty()) return
     Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 10.dp)) {
@@ -128,7 +129,7 @@ fun FavoriteContactsBlock(
                             .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
                             .combinedClickable(
                                 onClick = { haptic(HapticKind.TICK); onOpen(c) },
-                                onLongClick = { haptic(HapticKind.LONG_PRESS); onOpen(c) }
+                                onLongClick = { haptic(HapticKind.LONG_PRESS); onLongPress(c) }
                             )
                             .padding(vertical = 4.dp)
                     ) {
@@ -152,7 +153,7 @@ fun FavoriteContactsBlock(
                             .background(Color.White.copy(alpha = 0.06f))
                             .combinedClickable(
                                 onClick = { haptic(HapticKind.TICK); onOpen(c) },
-                                onLongClick = { haptic(HapticKind.LONG_PRESS); onOpen(c) }
+                                onLongClick = { haptic(HapticKind.LONG_PRESS); onLongPress(c) }
                             )
                             .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
@@ -164,17 +165,18 @@ fun FavoriteContactsBlock(
     }
 }
 
-/** Ligar / WhatsApp / favoritar — usado na busca (segurar) e na aba Favoritos. */
+/** Menu da pessoa (segurar): cada número para ligar, WhatsApp e favoritar/remover. */
 @Composable
 fun ContactActionsDialog(
     contact: ContactEntry,
     isFavorite: Boolean,
     pal: Pal,
     onDismiss: () -> Unit,
-    onDial: () -> Unit,
+    onDial: (String) -> Unit,
     onWhatsApp: () -> Unit,
     onToggleFavorite: () -> Unit
 ) {
+    val phones = contact.phones.ifEmpty { listOf(contact.phone) }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Color(0xFF1A1B1E),
@@ -183,27 +185,26 @@ fun ContactActionsDialog(
         icon = { ContactAvatar(contact, pal, 56.dp) },
         title = { Text(contact.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center) },
         text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                Text(contact.phone, fontSize = 12.5.sp, fontFamily = pal.timeFont)
-                Spacer(Modifier.height(12.dp))
-                androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { onDial(); onDismiss() }) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                if (contact.hasWhatsApp) {
+                    TextButton(onClick = { onWhatsApp(); onDismiss() }, modifier = Modifier.fillMaxWidth()) {
+                        Text("WhatsApp", color = pal.accent, fontWeight = FontWeight.Medium)
+                    }
+                }
+                phones.forEach { ph ->
+                    TextButton(onClick = { onDial(ph); onDismiss() }, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Rounded.Call, contentDescription = null, tint = pal.ink, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Ligar", color = pal.ink)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Ligar $ph", color = pal.ink, fontFamily = pal.timeFont, fontSize = 13.sp)
                     }
-                    TextButton(onClick = { onWhatsApp(); onDismiss() }) {
-                        Text("WhatsApp", color = pal.ink)
-                    }
+                }
+                TextButton(onClick = { onToggleFavorite(); onDismiss() }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Rounded.Star, contentDescription = null, tint = pal.muted, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (isFavorite) "Remover dos favoritos" else "Favoritar", color = pal.muted)
                 }
             }
         },
-        confirmButton = {
-            TextButton(onClick = { onToggleFavorite(); onDismiss() }) {
-                Icon(Icons.Rounded.Star, contentDescription = null, tint = pal.accent, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(if (isFavorite) "Remover dos favoritos" else "Favoritar", color = pal.accent)
-            }
-        }
+        confirmButton = {}
     )
 }

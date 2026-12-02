@@ -48,7 +48,9 @@ data class CalEvent(
 
 data class AlarmInfo(
     val triggerMs: Long,
-    val label: String = "Alarme"
+    val label: String = "Alarme",
+    /** Intent do próprio app de alarme (abre o relógio certo, inclusive o do HyperOS). */
+    val showIntent: android.app.PendingIntent? = null
 )
 
 data class Hour(
@@ -146,7 +148,7 @@ suspend fun loadContacts(context: Context): List<ContactEntry> = withContext(Dis
             null,
             "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC"
         )?.use { c ->
-            while (c.moveToNext() && result.size < 1500) {
+            while (c.moveToNext() && result.size < 20000) {
                 val cid = c.getLong(0)
                 val name = c.getString(1)?.trim().orEmpty()
                 val phone = c.getString(2)?.trim().orEmpty()
@@ -337,7 +339,7 @@ fun loadNextAlarm(context: Context): AlarmInfo? {
         val am = context.getSystemService(AlarmManager::class.java)
         val info = am?.nextAlarmClock ?: return null
         if (info.triggerTime <= System.currentTimeMillis()) return null
-        AlarmInfo(triggerMs = info.triggerTime)
+        AlarmInfo(triggerMs = info.triggerTime, showIntent = info.showIntent)
     } catch (_: Throwable) {
         null
     }

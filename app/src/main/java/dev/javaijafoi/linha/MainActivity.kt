@@ -609,10 +609,44 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openClockApp() {
-        try {
-            startActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS))
-        } catch (_: Throwable) {
+        // 1) O PendingIntent do próprio alarme (o HyperOS nem sempre atende SHOW_ALARMS).
+        loadNextAlarm(this)?.showIntent?.let { pi ->
+            try {
+                val opts = android.app.ActivityOptions.makeBasic()
+                if (android.os.Build.VERSION.SDK_INT >= 34) {
+                    opts.setPendingIntentBackgroundActivityStartMode(
+                        android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                    )
+                }
+                pi.send(this, 0, null, null, null, null, opts.toBundle())
+                return
+            } catch (_: Throwable) {
+            }
         }
+        // 2) Tela de alarmes padrão. 3) Abrir direto algum app de relógio conhecido.
+        val show = Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (show.resolveActivity(packageManager) != null) {
+            try {
+                startActivity(show)
+                return
+            } catch (_: Throwable) {
+            }
+        }
+        val clockPkgs = listOf(
+            "com.android.deskclock",
+            "com.google.android.deskclock",
+            "com.sec.android.app.clockpackage",
+            "com.miui.clock"
+        )
+        for (pkg in clockPkgs) {
+            val launch = packageManager.getLaunchIntentForPackage(pkg) ?: continue
+            try {
+                startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return
+            } catch (_: Throwable) {
+            }
+        }
+        android.widget.Toast.makeText(this, "Não achei o app de relógio", android.widget.Toast.LENGTH_SHORT).show()
     }
 
     private fun openCalendarApp(event: CalEvent? = null) {

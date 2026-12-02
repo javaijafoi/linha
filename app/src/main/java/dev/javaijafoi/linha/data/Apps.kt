@@ -40,13 +40,22 @@ data class AppEntry(
 
 fun normalizeSearchText(input: String): String {
     val decomposed = Normalizer.normalize(input, Normalizer.Form.NFD)
+    // Tira acentos, emojis e símbolos ("❤️❤️ Helena" vira "helena").
+    val skip = setOf(
+        Character.NON_SPACING_MARK.toInt(),
+        Character.ENCLOSING_MARK.toInt(),
+        Character.SURROGATE.toInt(),
+        Character.OTHER_SYMBOL.toInt(),
+        Character.FORMAT.toInt(),
+        Character.PRIVATE_USE.toInt()
+    )
     return buildString(decomposed.length) {
         for (ch in decomposed) {
-            if (Character.getType(ch) != Character.NON_SPACING_MARK.toInt()) {
+            if (Character.getType(ch) !in skip) {
                 append(ch.lowercaseChar())
             }
         }
-    }.trim()
+    }.trim().replace(Regex("\\s+"), " ")
 }
 
 class AppsRepo(private val context: Context) {

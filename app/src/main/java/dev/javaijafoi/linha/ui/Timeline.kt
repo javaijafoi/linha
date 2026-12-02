@@ -161,6 +161,8 @@ fun buildTimeline(
     hideAlarmWithinMs: Long = 0L
 ): TimelineModel {
     val windowMs = settings.pastHours * 3_600_000L
+    // Clima nos títulos dos dias segue a mesma regra do topo: some só no modo "só avisos".
+    val headerWeather = if (settings.weatherMode != WeatherMode.AVISOS) weather else null
     val unmuted = notifs.filter { it.packageName !in settings.mutedNotifPackages }
     val visibleNotifs = unmuted.filter { (nowMs - it.postTimeMs) in -60_000L..windowMs }
     val olderNotifs = unmuted.filter { (nowMs - it.postTimeMs) > windowMs }
@@ -262,7 +264,7 @@ fun buildTimeline(
     }
 
     val tomorrowDateTxt = formatShortDate(startOfTomorrow)
-    val tomorrowWx = weather?.dayFor(dayKeyFor(startOfTomorrow))
+    val tomorrowWx = headerWeather?.dayFor(dayKeyFor(startOfTomorrow))
     val tomorrowLabel = if (showTomorrowFull && tomorrowWx != null) {
         "amanhã · $tomorrowDateTxt · ${dayWeatherText(tomorrowWx)}"
     } else if (showTomorrowFull) {
@@ -286,7 +288,7 @@ fun buildTimeline(
                     dayKey = key,
                     dayStartMs = dayStart,
                     offsetFromToday = offset,
-                    headerLabel = formatDaySectionHeader(dayStart, offset, weather),
+                    headerLabel = formatDaySectionHeader(dayStart, offset, headerWeather),
                     entries = entries
                 )
             }

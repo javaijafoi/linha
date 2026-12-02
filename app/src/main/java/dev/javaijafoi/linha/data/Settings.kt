@@ -69,9 +69,9 @@ enum class ClockPos(val key: String, val label: String) {
 }
 
 enum class WeatherMode(val key: String, val label: String) {
-    FAIXA("faixa", "Faixa de horas"),
-    LINHA("linha", "Só uma linha"),
-    AVISOS("avisos", "Só avisos na lista");
+    FAIXA("faixa", "Completo (topo, dias e avisos)"),
+    LINHA("linha", "Topo e dias, sem avisos na lista"),
+    AVISOS("avisos", "Só avisos de chuva/calor na lista");
 
     companion object {
         fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: FAIXA
@@ -263,8 +263,11 @@ data class LauncherSettings(
     val swipeRightDeletes: Boolean = true,
     /** Contatos favoritos (chave estável "contactId:últimos8dígitos"), na aba Favoritos. */
     val favoriteContacts: List<String> = emptyList(),
-    /** Pessoas que aparecem no rodapé da home (antes dos apps; no máximo 5 itens no total). */
-    val dockContacts: List<String> = emptyList(),
+    /**
+     * Rodapé da home, na ordem escolhida (máx. 5): "a:<pacote>" para app, "c:<id do contato>" para pessoa.
+     * Independente dos favoritos da gaveta.
+     */
+    val dockItems: List<String> = emptyList(),
     val wizardDone: Boolean = false,
     val favoritePackages: List<String> = emptyList(),
     val selectedCalendarIds: Set<Long> = emptySet(),
@@ -334,8 +337,7 @@ class SettingsStore(context: Context) {
             discoverButton = prefs.getBoolean("discover_button", true),
             hideOngoingNotifs = prefs.getBoolean("hide_ongoing_notifs", true),
             swipeRightDeletes = prefs.getBoolean("swipe_right_deletes", true),
-            dockContacts = (prefs.getString("dock_contacts", "") ?: "")
-                .split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
+            dockItems = loadDockItems(favs),
             favoriteContacts = (prefs.getString("favorite_contacts", "") ?: "")
                 .split(',').map { it.trim().substringBefore(':') }.filter { it.isNotEmpty() }.distinct(),
             wizardDone = prefs.getBoolean("wizard_done", false),
@@ -360,7 +362,7 @@ class SettingsStore(context: Context) {
                 wizardDone = cur.wizardDone,
                 favoritePackages = cur.favoritePackages,
                 favoriteContacts = cur.favoriteContacts,
-                dockContacts = cur.dockContacts,
+                dockItems = cur.dockItems,
                 selectedCalendarIds = cur.selectedCalendarIds,
                 calendarFilterConfigured = cur.calendarFilterConfigured,
                 mutedNotifPackages = cur.mutedNotifPackages,
@@ -410,7 +412,7 @@ class SettingsStore(context: Context) {
             .putBoolean("hide_ongoing_notifs", s.hideOngoingNotifs)
             .putBoolean("swipe_right_deletes", s.swipeRightDeletes)
             .putString("favorite_contacts", s.favoriteContacts.joinToString(","))
-            .putString("dock_contacts", s.dockContacts.joinToString(","))
+            .putString("dock_items", s.dockItems.joinToString(","))
             .putBoolean("wizard_done", s.wizardDone)
             .putString("favorite_packages", s.favoritePackages.joinToString(","))
             .putStringSet("selected_calendar_ids", s.selectedCalendarIds.map { it.toString() }.toSet())
@@ -419,6 +421,15 @@ class SettingsStore(context: Context) {
             .putStringSet("enabled_news_sources", s.enabledNewsSources)
             .putString("ics_feeds_json", encodeIcsFeeds(s.icsFeeds))
             .apply()
+    }
+
+    /** Primeira vez: monta o rodapé com o que já aparecia (pessoas da v0.7.3 + primeiros favoritos). */
+    private fun loadDockItems(favs: List<String>): List<String> {
+        val raw = prefs.getString("dock_items", null)
+        if (raw != null) return raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(5)
+        val people = (prefs.getString("dock_contacts", "") ?: "").split(',')
+            .map { it.trim() }.filter { it.isNotEmpty() }.map { "c:$it" }
+        return (people + favs.map { "a:$it" }).distinct().take(5)
     }
 
     private fun decodeIcsFeeds(raw: String?): List<IcsFeed> {

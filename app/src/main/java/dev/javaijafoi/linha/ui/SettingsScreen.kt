@@ -1,6 +1,7 @@
 package dev.javaijafoi.linha.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.animation.animateContentSize
@@ -90,6 +91,7 @@ fun SettingsScreen(
     hasLocationPerm: Boolean,
     hasContactsPerm: Boolean,
     actions: SettingsActions,
+    contacts: List<dev.javaijafoi.linha.data.ContactEntry> = emptyList(),
     updateState: dev.javaijafoi.linha.data.UpdateState = dev.javaijafoi.linha.data.UpdateState.Idle
 ) {
     val pal = paletteFor(settings)
@@ -245,9 +247,12 @@ fun SettingsScreen(
 
             item {
                 SettingGroup("Rodapé da home", cardUi, lineUi, pal) {
-                    OptionRow("Apps favoritos no rodapé", FavMode.entries, settings.favMode, pal, label = { it.label }) { v ->
+                    OptionRow("Rodapé", FavMode.entries, settings.favMode, pal, label = { it.label }) { v ->
                         actions.onUpdate { it.copy(favMode = v) }
                     }
+                    DockEditor(settings = settings, apps = apps, contacts = contacts, pal = pal, onChange = { items ->
+                        actions.onUpdate { it.copy(dockItems = items) }
+                    })
                     OptionRow("Busca", SearchBarMode.entries, settings.searchBarMode, pal, label = { it.label }) { v ->
                         actions.onUpdate { it.copy(searchBarMode = v) }
                     }
@@ -518,6 +523,10 @@ fun SettingsScreen(
     }
 }
 
+/**
+ * Miniatura da home que muda na hora com cada ajuste: cores, letras, relógio, clima,
+ * faixa do topo, estilo e espaçamento da lista, rodapé e busca.
+ */
 @Composable
 private fun LivePreviewCard(
     settings: LauncherSettings,
@@ -525,89 +534,172 @@ private fun LivePreviewCard(
     modifier: Modifier = Modifier
 ) {
     val lineCol = Color(0xFF2E2E34)
+    val showWx = settings.weatherMode != WeatherMode.AVISOS
+    val pad = (settings.density.padDp / 2f).dp
     Box(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .border(1.dp, lineCol, RoundedCornerShape(16.dp))
             .background(pal.backgroundBrush)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .animateContentSize()
+            .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
         Column {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = if (settings.clockPos == ClockPos.CENTRO) Arrangement.Center else Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            // Relógio + data/clima
+            val clock = @Composable {
                 Text(
                     text = "15:52",
                     color = pal.ink,
                     fontFamily = pal.primaryFont,
-                    fontSize = (settings.clockSize.sp * 0.6f).sp,
+                    fontSize = (settings.clockSize.sp * 0.55f).sp,
                     fontWeight = if (settings.clockSize == ClockSize.G) FontWeight.Light else FontWeight.Medium
                 )
-                if (settings.clockPos == ClockPos.ESQUERDA) {
-                    Text("ter, 1 dez ▾ · 27°", color = pal.muted, fontSize = 11.5.sp)
+            }
+            val info = "ter, 1 dez ▾" + if (showWx) "\n21° poucas nuvens" else ""
+            if (settings.clockPos == ClockPos.CENTRO || settings.clockSize == ClockSize.G) {
+                Column(
+                    horizontalAlignment = if (settings.clockPos == ClockPos.CENTRO) Alignment.CenterHorizontally else Alignment.Start,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    clock()
+                    Text(info, color = pal.muted, fontFamily = pal.primaryFont, fontSize = 10.sp, lineHeight = 13.sp,
+                        textAlign = if (settings.clockPos == ClockPos.CENTRO) TextAlign.Center else TextAlign.Start)
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    clock()
+                    Text(info, color = pal.muted, fontFamily = pal.primaryFont, fontSize = 10.sp, lineHeight = 13.sp, textAlign = TextAlign.End)
                 }
             }
+
+            // Faixa do topo
             when (settings.topStripMode) {
                 TopStripMode.DIAS -> {
                     Spacer(Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        val temps = listOf("27°", "30°☂", "22°", "20°", "22°", "21°", "28°")
                         listOf("TER 1", "QUA 2", "QUI 3", "SEX 4", "SAB 5", "DOM 6", "SEG 7").forEachIndexed { idx, label ->
-                            Box(
-                                contentAlignment = Alignment.Center,
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(if (idx == 0) Color.White.copy(alpha = 0.08f) else Color.Transparent)
                                     .padding(vertical = 3.dp)
                             ) {
-                                Text(
-                                    text = label,
-                                    color = if (idx == 0) pal.accent else pal.dim,
-                                    fontFamily = pal.timeFont,
-                                    fontSize = 8.5.sp
-                                )
+                                Text(label, color = if (idx == 0) pal.accent else pal.dim, fontFamily = pal.timeFont, fontSize = 8.sp)
+                                if (showWx) Text(temps[idx], color = pal.dim, fontFamily = pal.timeFont, fontSize = 7.5.sp)
+                            }
+                        }
+                    }
+                    if (showWx) {
+                        Row(modifier = Modifier.fillMaxWidth().padding(top = 3.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            listOf("15h 27°", "18h 24°", "21h 21°").forEach {
+                                Text(it, color = pal.muted, fontFamily = pal.timeFont, fontSize = 8.5.sp)
                             }
                         }
                     }
                 }
-                TopStripMode.CLIMA -> {
+                TopStripMode.CLIMA -> if (showWx) {
                     Spacer(Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         listOf("16h 27°", "17h 26°", "18h 22°", "19h 21°", "20h 21°").forEach { item ->
-                            Text(item, color = pal.muted, fontFamily = pal.timeFont, fontSize = 9.5.sp)
+                            Text(item, color = pal.muted, fontFamily = pal.timeFont, fontSize = 9.sp)
                         }
                     }
                 }
                 TopStripMode.NENHUMA -> {}
             }
+
+            // Lista
             Spacer(Modifier.height(6.dp))
-            Text("15:46  Ana · WhatsApp", color = pal.muted, fontFamily = pal.timeFont, fontSize = 11.sp)
-            Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (settings.agoraPulse) {
-                    Box(
-                        modifier = Modifier
-                            .size(5.dp)
-                            .clip(CircleShape)
-                            .background(pal.accent)
-                    )
-                    Spacer(Modifier.width(5.dp))
-                }
-                Text("agora", color = pal.accent, fontFamily = pal.timeFont, fontSize = 10.5.sp)
+            PreviewEntry(settings, pal, pad, "15:46", "Ana", "WhatsApp", isNow = false)
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
+                Box(Modifier.size(5.dp).clip(CircleShape).background(if (settings.agoraPulse) pal.accent else pal.accent.copy(alpha = 0.5f)))
+                Spacer(Modifier.width(5.dp))
+                Text("agora", color = pal.accent, fontFamily = pal.timeFont, fontSize = 10.sp)
                 Spacer(Modifier.width(6.dp))
                 Box(Modifier.weight(1f).height(1.dp).background(pal.accent.copy(alpha = 0.45f)))
             }
-            Spacer(Modifier.height(4.dp))
-            Text("16:30  Reunião", color = pal.ink, fontFamily = pal.primaryFont, fontSize = 12.5.sp)
+            PreviewEntry(settings, pal, pad, "16:30", "Reunião", "Teams", isNow = true)
+            if (settings.weatherMode != WeatherMode.LINHA) {
+                PreviewEntry(settings, pal, pad, "17:00", "Chuva provável (70%)", "leve um guarda-chuva", isNow = false, rain = true)
+            }
+
+            // Rodapé
+            if (settings.favMode != FavMode.NENHUM) {
+                Spacer(Modifier.height(6.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
+                    val n = if (settings.favMode == FavMode.NOMES) 3 else 5
+                    repeat(n) { i ->
+                        if (settings.favMode == FavMode.NOMES) {
+                            Text(listOf("WhatsApp", "Maps", "Spotify")[i], color = pal.ink, fontFamily = pal.primaryFont, fontSize = 10.sp)
+                        } else {
+                            Box(Modifier.size(16.dp).clip(CircleShape).background(if (i < settings.dockItems.size) pal.muted else pal.line))
+                        }
+                    }
+                }
+            }
+            if (settings.searchBarMode == SearchBarMode.BARRA) {
+                Spacer(Modifier.height(6.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .border(1.dp, pal.line, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text("Buscar app ou abrir gaveta", color = pal.dim, fontFamily = pal.primaryFont, fontSize = 9.5.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewEntry(
+    settings: LauncherSettings,
+    pal: Pal,
+    pad: androidx.compose.ui.unit.Dp,
+    time: String,
+    title: String,
+    sub: String,
+    isNow: Boolean,
+    rain: Boolean = false
+) {
+    val titleColor = if (rain) pal.rain else pal.ink
+    when (settings.tlStyle) {
+        TlStyle.CARTOES -> Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 2.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(pal.cardBg)
+                .border(1.dp, if (isNow) pal.accent.copy(alpha = 0.6f) else Color.Transparent, RoundedCornerShape(8.dp))
+                .padding(horizontal = 8.dp, vertical = pad + 2.dp)
+        ) {
+            Text(time, color = if (isNow) pal.accent else pal.muted, fontFamily = pal.timeFont, fontSize = 9.sp)
+            Text(title, color = titleColor, fontFamily = pal.primaryFont, fontSize = 11.5.sp)
+        }
+        TlStyle.LIMPO -> Row(modifier = Modifier.fillMaxWidth().padding(vertical = pad)) {
+            Text(time, color = if (isNow) pal.accent else pal.muted, fontFamily = pal.timeFont, fontSize = 9.5.sp, modifier = Modifier.width(38.dp))
+            Text("$title · $sub", color = titleColor, fontFamily = pal.primaryFont, fontSize = 11.5.sp, maxLines = 1)
+        }
+        TlStyle.LINHA -> Row(modifier = Modifier.fillMaxWidth().padding(vertical = pad), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(6.dp).clip(CircleShape)
+                    .background(if (isNow) pal.accent else Color.Transparent)
+                    .border(1.dp, if (isNow) pal.accent else pal.dim, CircleShape)
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(time, color = if (isNow) pal.accent else pal.muted, fontFamily = pal.timeFont, fontSize = 9.5.sp)
+            Spacer(Modifier.width(6.dp))
+            Text("$title · $sub", color = titleColor, fontFamily = pal.primaryFont, fontSize = 11.5.sp, maxLines = 1)
         }
     }
 }
@@ -762,5 +854,66 @@ private fun openSystemNavigationSettings(context: android.content.Context) {
             return
         } catch (_: Throwable) {
         }
+    }
+}
+
+
+/** Lista do rodapé com ↑ ↓ ✕ para ordenar e tirar. */
+@Composable
+private fun DockEditor(
+    settings: LauncherSettings,
+    apps: List<AppEntry>,
+    contacts: List<dev.javaijafoi.linha.data.ContactEntry>,
+    pal: Pal,
+    onChange: (List<String>) -> Unit
+) {
+    val items = settings.dockItems
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Itens do rodapé (${items.size}/5), na ordem da tela", color = pal.muted, fontSize = 12.5.sp)
+        if (items.isEmpty()) {
+            Text("Vazio.", color = pal.dim, fontSize = 12.sp)
+        }
+        items.forEachIndexed { idx, key ->
+            val name = when {
+                key.startsWith("a:") -> apps.firstOrNull { it.packageName == key.drop(2) }?.label ?: key.drop(2)
+                key.startsWith("c:") -> contacts.firstOrNull { it.favKey == key.drop(2) }?.name ?: "Pessoa"
+                else -> key
+            }
+            val kind = if (key.startsWith("c:")) "pessoa" else "app"
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text("${idx + 1}.", color = pal.dim, fontFamily = pal.timeFont, fontSize = 12.sp, modifier = Modifier.width(22.dp))
+                Text(name, color = pal.ink, fontSize = 14.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                Text(kind, color = pal.dim, fontSize = 11.sp)
+                Spacer(Modifier.width(8.dp))
+                listOf(
+                    "↑" to (idx > 0),
+                    "↓" to (idx < items.lastIndex),
+                    "✕" to true
+                ).forEach { (sym, ok) ->
+                    Text(
+                        text = sym,
+                        color = if (ok) pal.ink else pal.dim.copy(alpha = 0.3f),
+                        fontSize = 16.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(enabled = ok) {
+                                val m = items.toMutableList()
+                                when (sym) {
+                                    "↑" -> { m[idx] = m[idx - 1].also { m[idx - 1] = m[idx] } }
+                                    "↓" -> { m[idx] = m[idx + 1].also { m[idx + 1] = m[idx] } }
+                                    else -> m.removeAt(idx)
+                                }
+                                onChange(m)
+                            }
+                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
+        Text(
+            "Para adicionar: na gaveta, segure um app > Fixar no rodapé. Para pessoas, busque o nome, segure > Pôr no rodapé da home.",
+            color = pal.dim,
+            fontSize = 11.5.sp
+        )
     }
 }

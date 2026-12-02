@@ -103,7 +103,7 @@ fun DrawerScreen(
     onDialContact: (String) -> Unit = {},
     onWhatsAppContact: (String) -> Unit = {},
     onToggleFavoriteContact: (String) -> Unit = {},
-    onToggleDockContact: (String) -> Unit = {},
+    onToggleDockItem: (String) -> Unit = {},
     onLaunchApp: (AppEntry) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onOpenAppInfo: (String) -> Unit,
@@ -582,10 +582,10 @@ fun DrawerScreen(
         ContactActionsDialog(
             contact = c,
             isFavorite = c.favKey in settings.favoriteContacts,
-            isInDock = c.favKey in settings.dockContacts,
+            isInDock = "c:${c.favKey}" in settings.dockItems,
             onToggleDock = {
                 haptic(HapticKind.CONFIRM)
-                onToggleDockContact(c.favKey)
+                onToggleDockItem("c:${c.favKey}")
             },
             pal = pal,
             onDismiss = { contactTarget = null },
@@ -622,11 +622,21 @@ fun DrawerScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = {
-                    onOpenAppInfo(target.packageName)
-                    actionTarget = null
-                }) {
-                    Text("Informações do app", color = pal.ink)
+                Column(horizontalAlignment = Alignment.End) {
+                    val inDock = "a:${target.packageName}" in settings.dockItems
+                    TextButton(onClick = {
+                        haptic(HapticKind.CONFIRM)
+                        onToggleDockItem("a:${target.packageName}")
+                        actionTarget = null
+                    }) {
+                        Text(if (inDock) "Tirar do rodapé" else "Fixar no rodapé", color = pal.ink)
+                    }
+                    TextButton(onClick = {
+                        onOpenAppInfo(target.packageName)
+                        actionTarget = null
+                    }) {
+                        Text("Informações do app", color = pal.muted)
+                    }
                 }
             }
         )

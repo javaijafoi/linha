@@ -489,7 +489,15 @@ class MainActivity : ComponentActivity() {
                             weather = weather,
                             alarm = alarm,
                             favoriteApps = favoriteApps,
-                            dockContacts = settings.dockContacts.mapNotNull { k -> contacts.firstOrNull { it.favKey == k } },
+                            dock = settings.dockItems.mapNotNull { k ->
+                                when {
+                                    k.startsWith("a:") -> apps.firstOrNull { it.packageName == k.drop(2) }
+                                        ?.let { dev.javaijafoi.linha.ui.DockEntry.App(it) }
+                                    k.startsWith("c:") -> contacts.firstOrNull { it.favKey == k.drop(2) }
+                                        ?.let { dev.javaijafoi.linha.ui.DockEntry.Person(it) }
+                                    else -> null
+                                }
+                            },
                             hasNotifAccess = hasNotifAccess,
                             hasCalendarPerm = hasCalPerm,
                             updateVersion = when (val u = updateState) {
@@ -560,13 +568,7 @@ class MainActivity : ComponentActivity() {
                         },
                         onDialContact = { phone -> openDialer(phone) },
                         onWhatsAppContact = { digits -> openWhatsApp(digits) },
-                        onToggleDockContact = { key ->
-                            settingsStore.update { cur ->
-                                val next = if (key in cur.dockContacts) cur.dockContacts - key
-                                else (cur.dockContacts + key).takeLast(5)
-                                cur.copy(dockContacts = next, favMode = if (cur.favMode == dev.javaijafoi.linha.data.FavMode.NENHUM) dev.javaijafoi.linha.data.FavMode.ICONES else cur.favMode)
-                            }
-                        },
+                        onToggleDockItem = { key -> toggleDockItem(settingsStore, key) },
                         onToggleFavoriteContact = { key ->
                             settingsStore.update { cur ->
                                 val next = if (key in cur.favoriteContacts) cur.favoriteContacts - key
@@ -618,6 +620,7 @@ class MainActivity : ComponentActivity() {
                         hasCalendarPerm = hasCalPerm,
                         hasLocationPerm = hasLocPerm,
                         hasContactsPerm = hasContactsPerm,
+                        contacts = contacts,
                         actions = SettingsActions(
                             onUpdate = { fn -> settingsStore.update(fn) },
                             onResetVisual = { settingsStore.resetVisualDefaults() },
@@ -696,6 +699,22 @@ class MainActivity : ComponentActivity() {
         try {
             startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
         } catch (_: Throwable) {
+        }
+    }
+
+    /** Fixa/tira um item do rodapé (máx. 5; avisa quando está cheio). */
+    private fun toggleDockItem(store: dev.javaijafoi.linha.data.SettingsStore, key: String) {
+        val cur = store.state.value
+        if (key !in cur.dockItems && cur.dockItems.size >= 5) {
+            android.widget.Toast.makeText(this, "Rodapé cheio (5). Tire um em Ajustes > Rodapé da home.", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        store.update { s ->
+            val next = if (key in s.dockItems) s.dockItems - key else s.dockItems + key
+            s.copy(
+                dockItems = next,
+                favMode = if (s.favMode == dev.javaijafoi.linha.data.FavMode.NENHUM) dev.javaijafoi.linha.data.FavMode.ICONES else s.favMode
+            )
         }
     }
 

@@ -107,6 +107,15 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
+/** Um item do rodapé da home: app ou pessoa. */
+sealed interface DockEntry {
+    val label: String
+    data class App(val app: AppEntry) : DockEntry { override val label get() = app.label }
+    data class Person(val contact: dev.javaijafoi.linha.data.ContactEntry) : DockEntry {
+        override val label get() = contact.name.substringBefore(' ')
+    }
+}
+
 data class HomeData(
     val nowMs: Long,
     val notifs: List<NotifItem>,
@@ -114,8 +123,8 @@ data class HomeData(
     val weather: Weather?,
     val alarm: AlarmInfo?,
     val favoriteApps: List<AppEntry>,
-    /** Pessoas escolhidas para o rodapé (vêm antes dos apps). */
-    val dockContacts: List<dev.javaijafoi.linha.data.ContactEntry> = emptyList(),
+    /** Rodapé na ordem escolhida nos Ajustes (apps e pessoas). */
+    val dock: List<DockEntry> = emptyList(),
     val hasNotifAccess: Boolean,
     val hasCalendarPerm: Boolean,
     /** Versão nova disponível no GitHub (null se não há). */
@@ -398,7 +407,7 @@ fun HomeScreen(
                 }
             }
             TopStripMode.CLIMA -> {
-                if (settings.weatherMode == WeatherMode.FAIXA && data.weather != null && data.weather.hours.isNotEmpty()) {
+                if (settings.weatherMode != WeatherMode.AVISOS && data.weather != null && data.weather.hours.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -539,7 +548,7 @@ fun HomeScreen(
                                 .padding(vertical = 6.dp)
                         ) {
                             Text(
-                                text = formatDaySectionHeader(selectedMs, offsetDays, data.weather),
+                                text = formatDaySectionHeader(selectedMs, offsetDays, if (settings.weatherMode != WeatherMode.AVISOS) data.weather else null),
                                 color = pal.accent,
                                 fontFamily = pal.timeFont,
                                 fontSize = 11.5.sp,
@@ -1025,7 +1034,7 @@ fun HomeScreen(
         }
 
         // Optional footer favorites (default is NENHUM)
-        if (settings.favMode != FavMode.NENHUM && (data.favoriteApps.isNotEmpty() || data.dockContacts.isNotEmpty())) {
+        if (settings.favMode != FavMode.NENHUM && data.dock.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))
             when (settings.favMode) {
                 FavMode.NOMES -> {
@@ -1035,9 +1044,9 @@ fun HomeScreen(
                             .padding(vertical = 6.dp, horizontal = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        data.favoriteApps.take(3).forEach { app ->
+                        data.dock.take(3).forEach { item ->
                             Text(
-                                text = app.label,
+                                text = item.label,
                                 color = pal.ink,
                                 fontFamily = pal.primaryFont,
                                 fontSize = 14.sp,
@@ -1045,7 +1054,12 @@ fun HomeScreen(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
-                                    .clickable { actions.onLaunchApp(app) }
+                                    .clickable {
+                                        when (item) {
+                                            is DockEntry.App -> actions.onLaunchApp(item.app)
+                                            is DockEntry.Person -> actions.onOpenContact(item.contact)
+                                        }
+                                    }
                                     .padding(horizontal = 6.dp, vertical = 4.dp)
                             )
                         }
@@ -1058,31 +1072,29 @@ fun HomeScreen(
                             .padding(vertical = 6.dp, horizontal = 8.dp),
                         horizontalArrangement = Arrangement.SpaceAround
                     ) {
-                        val people = data.dockContacts.take(5)
-                        people.forEach { c ->
+                        data.dock.take(5).forEach { item ->
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .size(40.dp)
                                     .clip(CircleShape)
-                                    .clickable { actions.onOpenContact(c) }
+                                    .clickable {
+                                        when (item) {
+                                            is DockEntry.App -> actions.onLaunchApp(item.app)
+                                            is DockEntry.Person -> actions.onOpenContact(item.contact)
+                                        }
+                                    }
                             ) {
-                                ContactAvatar(c, pal, 30.dp)
-                            }
-                        }
-                        data.favoriteApps.take(5 - people.size).forEach { app ->
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .clickable { actions.onLaunchApp(app) }
-                            ) {
-                                val bmp = app.icon
-                                if (bmp != null) {
-                                    Image(bitmap = bmp, contentDescription = app.label, modifier = Modifier.size(30.dp).clip(CircleShape))
-                                } else {
-                                    Text(app.label.take(1), color = pal.ink, fontSize = 15.sp)
+                                when (item) {
+                                    is DockEntry.Person -> ContactAvatar(item.contact, pal, 30.dp)
+                                    is DockEntry.App -> {
+                                        val bmp = item.app.icon
+                                        if (bmp != null) {
+                                            Image(bitmap = bmp, contentDescription = item.app.label, modifier = Modifier.size(30.dp).clip(CircleShape))
+                                        } else {
+                                            Text(item.app.label.take(1), color = pal.ink, fontSize = 15.sp)
+                                        }
+                                    }
                                 }
                             }
                         }

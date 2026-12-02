@@ -255,6 +255,12 @@ data class LauncherSettings(
     val drawerSwipeLeft: DrawerGestureAction = DrawerGestureAction.DISCOVER,
     val drawerSwipeRight: DrawerGestureAction = DrawerGestureAction.FECHAR,
     val drawerSwipeSwitchesTabs: Boolean = true,
+    /** Botãozinho no topo da home que abre o Google Discover. */
+    val discoverButton: Boolean = true,
+    /** Notificações fixas (serviços do sistema, "em execução") ficam fora da linha do tempo. */
+    val hideOngoingNotifs: Boolean = true,
+    /** Contatos favoritos (chave estável "contactId:últimos8dígitos"), na aba Favoritos. */
+    val favoriteContacts: List<String> = emptyList(),
     val wizardDone: Boolean = false,
     val favoritePackages: List<String> = emptyList(),
     val selectedCalendarIds: Set<Long> = emptySet(),
@@ -321,6 +327,10 @@ class SettingsStore(context: Context) {
             drawerSwipeLeft = DrawerGestureAction.fromKey(prefs.getString("drawer_swipe_left", null), DrawerGestureAction.DISCOVER),
             drawerSwipeRight = DrawerGestureAction.fromKey(prefs.getString("drawer_swipe_right", null), DrawerGestureAction.FECHAR),
             drawerSwipeSwitchesTabs = prefs.getBoolean("drawer_swipe_switches_tabs", true),
+            discoverButton = prefs.getBoolean("discover_button", true),
+            hideOngoingNotifs = prefs.getBoolean("hide_ongoing_notifs", true),
+            favoriteContacts = (prefs.getString("favorite_contacts", "") ?: "")
+                .split(',').map { it.trim() }.filter { it.isNotEmpty() },
             wizardDone = prefs.getBoolean("wizard_done", false),
             favoritePackages = favs,
             selectedCalendarIds = calIds,
@@ -342,6 +352,7 @@ class SettingsStore(context: Context) {
             LauncherSettings(
                 wizardDone = cur.wizardDone,
                 favoritePackages = cur.favoritePackages,
+                favoriteContacts = cur.favoriteContacts,
                 selectedCalendarIds = cur.selectedCalendarIds,
                 calendarFilterConfigured = cur.calendarFilterConfigured,
                 mutedNotifPackages = cur.mutedNotifPackages,
@@ -387,6 +398,9 @@ class SettingsStore(context: Context) {
             .putString("drawer_swipe_left", s.drawerSwipeLeft.key)
             .putString("drawer_swipe_right", s.drawerSwipeRight.key)
             .putBoolean("drawer_swipe_switches_tabs", s.drawerSwipeSwitchesTabs)
+            .putBoolean("discover_button", s.discoverButton)
+            .putBoolean("hide_ongoing_notifs", s.hideOngoingNotifs)
+            .putString("favorite_contacts", s.favoriteContacts.joinToString(","))
             .putBoolean("wizard_done", s.wizardDone)
             .putString("favorite_packages", s.favoritePackages.joinToString(","))
             .putStringSet("selected_calendar_ids", s.selectedCalendarIds.map { it.toString() }.toSet())

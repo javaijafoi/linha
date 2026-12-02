@@ -50,13 +50,23 @@ object NotifStore {
         }
     }
 
+    /** Liga/desliga o filtro de notificações fixas (serviços do sistema, "em execução"). */
+    @Volatile
+    var hideOngoing: Boolean = true
+        set(value) {
+            if (field != value) {
+                field = value
+                refreshFromListener()
+            }
+        }
+
     fun refreshFromListener() {
         val service = listenerRef ?: return
         try {
             val active = service.activeNotifications ?: return
             val myPkg = service.packageName
             val pm = service.packageManager
-            val parsed = active.mapNotNull { sbn -> toItem(sbn, myPkg, pm) }
+            val parsed = active.mapNotNull { sbn -> toItem(sbn, myPkg, pm, hideOngoing) }
                 .sortedBy { it.postTimeMs }
             _notifs.value = parsed
         } catch (_: Throwable) {
@@ -109,12 +119,20 @@ object NotifStore {
     private fun toItem(
         sbn: StatusBarNotification,
         myPkg: String,
-        pm: android.content.pm.PackageManager
+        pm: android.content.pm.PackageManager,
+        hideOngoing: Boolean
     ): NotifItem? {
         if (sbn.packageName == myPkg) return null
         val n = sbn.notification ?: return null
         if ((n.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return null
         if ((n.flags and Notification.FLAG_ONGOING_EVENT) != 0) return null
+        // Notificações que não dá para dispensar: serviços em primeiro plano e avisos fixos
+        // do sistema (ex.: HyperOS "Serviços de interconectividade ... está em execução").
+        if (hideOngoing) {
+            if (sbn.isOngoing || !sbn.isClearable) return null
+            if ((n.flags and (Notification.FLAG_FOREGROUND_SERVICE or Notification.FLAG_NO_CLEAR)) != 0) return null
+            if (n.category == Notification.CATEGORY_SERVICE) return null
+        }
 
         val extras = n.extras ?: Bundle.EMPTY
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()

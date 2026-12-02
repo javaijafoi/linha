@@ -59,6 +59,16 @@ data class Hour(
     val isRain: Boolean
 )
 
+/** Previsão de um dia (chave yyyy-MM-dd no fuso do aparelho). */
+data class DayWeather(
+    val dayKey: String,
+    val minC: Int,
+    val maxC: Int,
+    val desc: String,
+    val rainProb: Int,
+    val isRain: Boolean
+)
+
 data class Weather(
     val tempC: Int,
     val desc: String,
@@ -69,8 +79,12 @@ data class Weather(
     val rainAlertText: String? = null,
     val heatAlertEpochMs: Long? = null,
     val heatAlertText: String? = null,
-    val cityLabel: String = "São Paulo"
-)
+    val cityLabel: String = "São Paulo",
+    val days: List<DayWeather> = emptyList(),
+    val fetchedMs: Long = 0L
+) {
+    fun dayFor(dayKey: String): DayWeather? = days.firstOrNull { it.dayKey == dayKey }
+}
 
 data class NewsSourceDef(
     val id: String,
@@ -91,7 +105,10 @@ data class ContactEntry(
     val name: String,
     val normalizedName: String,
     val phone: String,
-    val digits: String
+    val digits: String,
+    /** Chave estável para favoritar: "contactId:últimos8dígitos". */
+    val favKey: String = "",
+    val photoUri: String? = null
 )
 
 val ALL_NEWS_SOURCES = listOf(
@@ -116,7 +133,8 @@ suspend fun loadContacts(context: Context): List<ContactEntry> = withContext(Dis
     val projection = arrayOf(
         ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
         ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
-        ContactsContract.CommonDataKinds.Phone.NUMBER
+        ContactsContract.CommonDataKinds.Phone.NUMBER,
+        ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI
     )
     val seen = hashSetOf<String>()
     val result = mutableListOf<ContactEntry>()
@@ -132,6 +150,7 @@ suspend fun loadContacts(context: Context): List<ContactEntry> = withContext(Dis
                 val cid = c.getLong(0)
                 val name = c.getString(1)?.trim().orEmpty()
                 val phone = c.getString(2)?.trim().orEmpty()
+                val photo = c.getString(3)?.takeIf { it.isNotBlank() }
                 if (name.isEmpty() || phone.isEmpty()) continue
                 val digits = phone.filter { it.isDigit() }
                 if (digits.isEmpty()) continue
@@ -143,7 +162,9 @@ suspend fun loadContacts(context: Context): List<ContactEntry> = withContext(Dis
                     name = name,
                     normalizedName = norm,
                     phone = phone,
-                    digits = digits
+                    digits = digits,
+                    favKey = "$cid:${digits.takeLast(8)}",
+                    photoUri = photo
                 )
             }
         }
@@ -332,8 +353,8 @@ suspend fun loadWeather(context: Context): Weather? = withContext(Dispatchers.IO
         "?latitude=$lat&longitude=$lon" +
         "&current=temperature_2m,weather_code" +
         "&hourly=temperature_2m,precipitation_probability,weather_code" +
-        "&daily=temperature_2m_max,temperature_2m_min" +
-        "&forecast_days=2&timezone=auto"
+        "&daily=temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max" +
+        "&forecast_days=8&timezone=auto"
 
     try {
         val body = httpGet(url) ?: return@withContext null
@@ -343,8 +364,30 @@ suspend fun loadWeather(context: Context): Weather? = withContext(Dispatchers.IO
         val wmo = current.getInt("weather_code")
 
         val daily = json.getJSONObject("daily")
-        val maxC = daily.getJSONArray("temperature_2m_max").getDouble(0).roundToInt()
-        val minC = daily.getJSONArray("temperature_2m_min").getDouble(0).roundToInt()
+        val dMax = daily.getJSONArray("temperature_2m_max")
+        val dMin = daily.getJSONArray("temperature_2m_min")
+        val dTime = daily.getJSONArray("time")
+        val dCode = daily.optJSONArray("weather_code")
+        val dRain = daily.optJSONArray("precipitation_probability_max")
+        val days = buildList {
+            for (i in 0 until dTime.length()) {
+                if (dMax.isNull(i) || dMin.isNull(i)) continue
+                val code = dCode?.optInt(i, 0) ?: 0
+                val prob = dRain?.optInt(i, 0) ?: 0
+                add(
+                    DayWeather(
+                        dayKey = dTime.getString(i).take(10),
+                        minC = dMin.getDouble(i).roundToInt(),
+                        maxC = dMax.getDouble(i).roundToInt(),
+                        desc = wmoDescription(code),
+                        rainProb = prob,
+                        isRain = prob >= 50 || code in 51..67 || code in 80..99
+                    )
+                )
+            }
+        }
+        val maxC = days.firstOrNull()?.maxC ?: tempC
+        val minC = days.firstOrNull()?.minC ?: tempC
 
         val hourly = json.getJSONObject("hourly")
         val times = hourly.getJSONArray("time")
@@ -387,7 +430,9 @@ suspend fun loadWeather(context: Context): Weather? = withContext(Dispatchers.IO
             rainAlertText = rainAlert?.let { "Chuva provável (${it.rainProb}%)" },
             heatAlertEpochMs = if (rainAlert == null) heatAlert?.epochMs else null,
             heatAlertText = if (rainAlert == null) heatAlert?.let { "Calor de ${it.tempC}° no pico" } else null,
-            cityLabel = cityLabel
+            cityLabel = cityLabel,
+            days = days,
+            fetchedMs = nowMs
         )
     } catch (_: Throwable) {
         null

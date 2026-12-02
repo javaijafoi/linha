@@ -227,6 +227,9 @@ fun SettingsScreen(
                     OptionRow("Agrupar notificações", listOf(true, false), settings.groupNotifs, pal, label = { if (it) "Por pessoa/app" else "Uma por uma" }) { v ->
                         actions.onUpdate { it.copy(groupNotifs = v) }
                     }
+                    OptionRow("Notificações fixas do sistema", listOf(true, false), settings.hideOngoingNotifs, pal, label = { if (it) "Esconder" else "Mostrar" }) { v ->
+                        actions.onUpdate { it.copy(hideOngoingNotifs = v) }
+                    }
                     OptionRow("Mostrar amanhã", TomorrowMode.entries, settings.tomorrowMode, pal, label = { it.label }) { v ->
                         actions.onUpdate { it.copy(tomorrowMode = v) }
                     }
@@ -260,6 +263,14 @@ fun SettingsScreen(
 
             item {
                 SettingGroup("Gestos na Home", cardUi, lineUi, pal) {
+                    OptionRow("Botão do Discover no topo", listOf(true, false), settings.discoverButton, pal, label = { if (it) "Mostrar" else "Esconder" }) { v ->
+                        actions.onUpdate { it.copy(discoverButton = v) }
+                    }
+                    Text(
+                        "Para o gesto de deslizar não abrir o Discover, escolha \"Nada\" no lado que estiver com \"Google (Discover)\".",
+                        color = pal.dim,
+                        fontSize = 11.5.sp
+                    )
                     OptionRow("Direita → Esquerda", HomeGestureAction.available, settings.homeSwipeLeft, pal, label = { it.label }) { v ->
                         actions.onUpdate { it.copy(homeSwipeLeft = v) }
                     }
@@ -413,6 +424,15 @@ fun SettingsScreen(
                         pal = pal,
                         active = false,
                         onClick = actions.onOpenHomeSettings
+                    )
+                    val navCtx = androidx.compose.ui.platform.LocalContext.current
+                    PermissionRow(
+                        title = "Botões ou risquinho embaixo",
+                        subtitle = "Quem decide é o HyperOS. Abre a tela de navegação do sistema (Tela cheia / Gestos)",
+                        button = "Abrir",
+                        pal = pal,
+                        active = false,
+                        onClick = { openSystemNavigationSettings(navCtx) }
                     )
                 }
             }
@@ -682,6 +702,26 @@ private fun PermissionRow(
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium
             )
+        }
+    }
+}
+
+
+/** Tenta abrir a tela de navegação do sistema (HyperOS/MIUI, depois AOSP); senão, as Configurações. */
+private fun openSystemNavigationSettings(context: android.content.Context) {
+    val candidates = listOf(
+        android.content.Intent().setClassName("com.android.settings", "com.android.settings.Settings\$FullScreenDisplaySettingsActivity"),
+        android.content.Intent().setClassName("com.android.settings", "com.android.settings.Settings\$NavigationBarSettingsActivity"),
+        android.content.Intent().setClassName("com.android.settings", "com.android.settings.Settings\$SystemNavigationGestureSettingsActivity"),
+        android.content.Intent("android.settings.DISPLAY_SETTINGS"),
+        android.content.Intent(android.provider.Settings.ACTION_SETTINGS)
+    )
+    for (intent in candidates) {
+        try {
+            intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            return
+        } catch (_: Throwable) {
         }
     }
 }

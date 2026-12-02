@@ -252,7 +252,7 @@ class MainActivity : ComponentActivity() {
                 when (action) {
                     HomeGestureAction.NADA -> {}
                     HomeGestureAction.GAVETA -> screen = Screen.DRAWER
-                    HomeGestureAction.DISCOVER -> appsRepo.openGoogleDiscover()
+                    HomeGestureAction.DISCOVER -> if (!appsRepo.openGoogleDiscover()) screen = Screen.NEWS
                     HomeGestureAction.NOTICIAS -> screen = Screen.NEWS
                     HomeGestureAction.NOTIFICACOES -> NotifStore.expandNotificationShade(this@MainActivity)
                     HomeGestureAction.AJUSTES -> screen = Screen.SETTINGS
@@ -300,6 +300,8 @@ class MainActivity : ComponentActivity() {
                         NotifStore.refreshFromListener()
                         alarm = loadNextAlarm(this@MainActivity)
                         refreshEventsAndCalendars()
+                        // Clima velho (ou de ontem) faz a previsão não bater com os dias da agenda.
+                        if (nowMs - (weather?.fetchedMs ?: 0L) > 30 * 60_000L) refreshWeather()
                     }
                 }
                 lifecycleOwner.lifecycle.addObserver(observer)
@@ -331,6 +333,7 @@ class MainActivity : ComponentActivity() {
                 while (true) {
                     delay(30_000L)
                     nowMs = System.currentTimeMillis()
+                    if (nowMs - (weather?.fetchedMs ?: nowMs) > 60 * 60_000L) refreshWeather()
                 }
             }
 
@@ -350,6 +353,10 @@ class MainActivity : ComponentActivity() {
                 refreshWeather()
             }
 
+            LaunchedEffect(settings.hideOngoingNotifs) {
+                NotifStore.hideOngoing = settings.hideOngoingNotifs
+            }
+
             LaunchedEffect(hasContactsPerm, resumeTick, permTick) {
                 if (hasContactsPerm) {
                     contacts = loadContacts(this@MainActivity)
@@ -362,7 +369,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            BackHandler(enabled = screen != Screen.HOME) {
+            // Sempre ligado: na home o "voltar" não faz nada (sem isso o sistema fecha o
+            // launcher e o reabre, com aquela animação de "voltar para a home").
+            BackHandler(enabled = true) {
                 screen = when (screen) {
                     Screen.WIZARD -> Screen.HOME
                     Screen.DRAWER, Screen.NEWS, Screen.SETTINGS -> Screen.HOME
@@ -504,6 +513,13 @@ class MainActivity : ComponentActivity() {
                         },
                         onDialContact = { phone -> openDialer(phone) },
                         onWhatsAppContact = { digits -> openWhatsApp(digits) },
+                        onToggleFavoriteContact = { key ->
+                            settingsStore.update { cur ->
+                                val next = if (key in cur.favoriteContacts) cur.favoriteContacts - key
+                                else cur.favoriteContacts + key
+                                cur.copy(favoriteContacts = next)
+                            }
+                        },
                         onLaunchApp = { entry ->
                             appsRepo.launch(entry)
                             screen = Screen.HOME

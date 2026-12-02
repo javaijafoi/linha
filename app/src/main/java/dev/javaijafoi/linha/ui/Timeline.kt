@@ -81,10 +81,20 @@ fun startOfDayMs(year: Int, monthZeroBased: Int, dayOfMonth: Int): Long =
         set(Calendar.MILLISECOND, 0)
     }.timeInMillis
 
-fun formatDaySectionHeader(dayStartMs: Long, offsetFromToday: Int): String = when (offsetFromToday) {
-    0 -> "hoje"
-    1 -> "amanhã · ${formatShortDate(dayStartMs)}"
-    else -> formatShortDate(dayStartMs)
+fun formatDaySectionHeader(dayStartMs: Long, offsetFromToday: Int, weather: Weather? = null): String {
+    val base = when (offsetFromToday) {
+        0 -> "hoje"
+        1 -> "amanhã · ${formatShortDate(dayStartMs)}"
+        else -> formatShortDate(dayStartMs)
+    }
+    val wx = weather?.dayFor(dayKeyFor(dayStartMs)) ?: return base
+    return "$base · ${dayWeatherText(wx)}"
+}
+
+/** "19° a 27° · chuva 70%" — a previsão daquele dia, não a de hoje. */
+fun dayWeatherText(wx: dev.javaijafoi.linha.data.DayWeather): String {
+    val extra = if (wx.isRain) " · ${wx.desc} ${wx.rainProb}%" else ""
+    return "${wx.minC}° a ${wx.maxC}°$extra"
 }
 
 private fun eventToEntry(ev: CalEvent, nowMs: Long): Entry {
@@ -228,8 +238,9 @@ fun buildTimeline(
     }
 
     val tomorrowDateTxt = formatShortDate(startOfTomorrow)
-    val tomorrowLabel = if (showTomorrowFull && weather != null) {
-        "amanhã · $tomorrowDateTxt · ${weather.minC}° a ${weather.maxC}°"
+    val tomorrowWx = weather?.dayFor(dayKeyFor(startOfTomorrow))
+    val tomorrowLabel = if (showTomorrowFull && tomorrowWx != null) {
+        "amanhã · $tomorrowDateTxt · ${dayWeatherText(tomorrowWx)}"
     } else if (showTomorrowFull) {
         "amanhã · $tomorrowDateTxt"
     } else {
@@ -251,7 +262,7 @@ fun buildTimeline(
                     dayKey = key,
                     dayStartMs = dayStart,
                     offsetFromToday = offset,
-                    headerLabel = formatDaySectionHeader(dayStart, offset),
+                    headerLabel = formatDaySectionHeader(dayStart, offset, weather),
                     entries = entries
                 )
             }

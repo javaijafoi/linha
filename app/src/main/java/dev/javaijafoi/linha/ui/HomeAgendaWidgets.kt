@@ -58,6 +58,7 @@ fun AgendaDayStrip(
     activeDayKey: String,
     eventDayKeys: Set<String>,
     pal: Pal,
+    weather: dev.javaijafoi.linha.data.Weather? = null,
     hapticsEnabled: Boolean = true,
     onSelectDay: (dayKey: String, dayStartMs: Long) -> Unit,
     onToggleMonth: () -> Unit
@@ -175,6 +176,17 @@ fun AgendaDayStrip(
                                 }
                             )
                     )
+                    // Previsão do dia (máxima), azul quando há chuva provável.
+                    val wx = weather?.dayFor(key)
+                    if (weather != null && weather.days.isNotEmpty()) {
+                        Spacer(Modifier.height(1.dp))
+                        Text(
+                            text = wx?.let { "${it.maxC}°" } ?: " ",
+                            color = if (wx?.isRain == true) pal.rain else pal.dim,
+                            fontFamily = pal.timeFont,
+                            fontSize = 9.sp
+                        )
+                    }
                 }
             }
         }

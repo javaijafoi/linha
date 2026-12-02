@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -320,7 +321,7 @@ fun HomeScreen(
                                 } else if (total.y > threshold && atTop && !listState.canScrollBackward) {
                                     done = true; gestureActions.onHomeGesture(st.homeSwipeDown)
                                 }
-                            } else if (!usedByChild && ax > threshold * 1.3f && ay < threshold) {
+                            } else if (!usedByChild && ax > threshold * 1.6f && ay < ax * 0.5f) {
                                 done = true
                                 gestureActions.onHomeGesture(if (total.x < 0) st.homeSwipeLeft else st.homeSwipeRight)
                             }
@@ -357,7 +358,10 @@ fun HomeScreen(
                     haptic(HapticKind.TICK)
                     monthExpanded = !monthExpanded
                 },
-                onOpenSettings = actions.onOpenSettings
+                onOpenSettings = actions.onOpenSettings,
+                onOpenDiscover = if (settings.discoverButton) {
+                    { actions.onHomeGesture(HomeGestureAction.DISCOVER) }
+                } else null
             )
         }
 
@@ -370,6 +374,7 @@ fun HomeScreen(
                     activeDayKey = if (settings.dayTapMode == DayTapMode.FILTRAR) selectedDayKey else visibleDayKey,
                     eventDayKeys = timeline.eventDayKeys,
                     pal = pal,
+                    weather = if (settings.weatherMode != WeatherMode.AVISOS) data.weather else null,
                     hapticsEnabled = settings.hapticsEnabled,
                     onSelectDay = { key, ms -> selectDay(key, ms) },
                     onToggleMonth = { monthExpanded = !monthExpanded }
@@ -510,7 +515,7 @@ fun HomeScreen(
                                 .padding(vertical = 6.dp)
                         ) {
                             Text(
-                                text = formatDaySectionHeader(selectedMs, offsetDays),
+                                text = formatDaySectionHeader(selectedMs, offsetDays, data.weather),
                                 color = pal.accent,
                                 fontFamily = pal.timeFont,
                                 fontSize = 11.5.sp,
@@ -1105,7 +1110,8 @@ private fun HomeHeader(
     monthExpanded: Boolean,
     onOpenClock: () -> Unit,
     onToggleMonth: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenDiscover: (() -> Unit)? = null
 ) {
     val timeStr = formatHHmm(nowMs)
     val dateStr = formatShortDate(nowMs)
@@ -1161,15 +1167,29 @@ private fun HomeHeader(
                         .padding(horizontal = 4.dp, vertical = 2.dp)
                 )
             }
-            Icon(
-                imageVector = Icons.Rounded.Settings,
-                contentDescription = "Ajustes",
-                tint = pal.dim.copy(alpha = 0.7f),
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .size(20.dp)
-                    .clickable { onOpenSettings() }
-            )
+            Row(
+                modifier = Modifier.align(Alignment.TopEnd),
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                if (onOpenDiscover != null) {
+                    Icon(
+                        imageVector = Icons.Rounded.Newspaper,
+                        contentDescription = "Google Discover",
+                        tint = pal.dim.copy(alpha = 0.7f),
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clickable { onOpenDiscover() }
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Rounded.Settings,
+                    contentDescription = "Ajustes",
+                    tint = pal.dim.copy(alpha = 0.7f),
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clickable { onOpenSettings() }
+                )
+            }
         }
     } else {
         Row(
@@ -1199,6 +1219,17 @@ private fun HomeHeader(
                         .clickable { onToggleMonth() }
                         .padding(horizontal = 4.dp, vertical = 2.dp)
                 )
+                if (onOpenDiscover != null) {
+                    Icon(
+                        imageVector = Icons.Rounded.Newspaper,
+                        contentDescription = "Google Discover",
+                        tint = pal.dim.copy(alpha = 0.7f),
+                        modifier = Modifier
+                            .padding(top = 2.dp)
+                            .size(18.dp)
+                            .clickable { onOpenDiscover() }
+                    )
+                }
                 Icon(
                     imageVector = Icons.Rounded.Settings,
                     contentDescription = "Ajustes",

@@ -102,6 +102,7 @@ fun DrawerScreen(
     onRequestContactsPerm: () -> Unit = {},
     onDialContact: (String) -> Unit = {},
     onWhatsAppContact: (String) -> Unit = {},
+    onToggleFavoriteContact: (String) -> Unit = {},
     onLaunchApp: (AppEntry) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onOpenAppInfo: (String) -> Unit,
@@ -113,6 +114,11 @@ fun DrawerScreen(
     val haptic = rememberHaptic(settings.hapticsEnabled)
     var query by remember { mutableStateOf("") }
     var actionTarget by remember { mutableStateOf<AppEntry?>(null) }
+    var contactTarget by remember { mutableStateOf<ContactEntry?>(null) }
+    val favContacts = remember(contacts, settings.favoriteContacts) {
+        val byKey = contacts.associateBy { it.favKey }
+        settings.favoriteContacts.mapNotNull { byKey[it] }
+    }
     val focusRequester = remember { FocusRequester() }
     val tabs = DrawerTab.entries
     val initialIdx = tabs.indexOf(settings.defaultDrawerTab).coerceAtLeast(0)
@@ -312,8 +318,13 @@ fun DrawerScreen(
                                 contact = contact,
                                 pal = pal,
                                 haptic = haptic,
+                                isFavorite = contact.favKey in settings.favoriteContacts,
                                 onDial = { onDialContact(contact.phone) },
-                                onWhatsApp = { onWhatsAppContact(contact.digits) }
+                                onWhatsApp = { onWhatsAppContact(contact.digits) },
+                                onLongClick = {
+                                    haptic(HapticKind.LONG_PRESS)
+                                    contactTarget = contact
+                                }
                             )
                         }
                     }
@@ -429,7 +440,7 @@ fun DrawerScreen(
                         val favApps = remember(settings.favoritePackages, byPkg) {
                             settings.favoritePackages.mapNotNull { byPkg[it] }
                         }
-                        if (favApps.isEmpty()) {
+                        if (favApps.isEmpty() && favContacts.isEmpty()) {
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text(
@@ -438,7 +449,7 @@ fun DrawerScreen(
                                         fontSize = 14.sp
                                     )
                                     Text(
-                                        text = "Segure qualquer app nas outras abas para favoritar ou toque abaixo.",
+                                        text = "Segure qualquer app nas outras abas para favoritar ou toque abaixo. Para pessoas, busque o nome e segure o contato.",
                                         color = pal.dim,
                                         fontSize = 12.5.sp,
                                         textAlign = TextAlign.Center
@@ -455,19 +466,30 @@ fun DrawerScreen(
                                 }
                             }
                         } else {
-                            AppCollection(
-                                apps = favApps,
-                                format = settings.drawerFormat,
-                                subtitleFor = { null },
-                                showAlphaIndex = false,
-                                pal = pal,
-                                haptic = haptic,
-                                onLaunchApp = onLaunchApp,
-                                onLongClick = {
-                                    haptic(HapticKind.LONG_PRESS)
-                                    actionTarget = it
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                FavoriteContactsBlock(
+                                    contacts = favContacts,
+                                    showPhotos = settings.drawerFormat != DrawerFormat.LISTA,
+                                    pal = pal,
+                                    haptic = haptic,
+                                    onOpen = { contactTarget = it }
+                                )
+                                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                    AppCollection(
+                                        apps = favApps,
+                                        format = settings.drawerFormat,
+                                        subtitleFor = { null },
+                                        showAlphaIndex = false,
+                                        pal = pal,
+                                        haptic = haptic,
+                                        onLaunchApp = onLaunchApp,
+                                        onLongClick = {
+                                            haptic(HapticKind.LONG_PRESS)
+                                            actionTarget = it
+                                        }
+                                    )
                                 }
-                            )
+                            }
                         }
                     }
 
@@ -535,6 +557,21 @@ fun DrawerScreen(
         }
     }
 
+    contactTarget?.let { c ->
+        ContactActionsDialog(
+            contact = c,
+            isFavorite = c.favKey in settings.favoriteContacts,
+            pal = pal,
+            onDismiss = { contactTarget = null },
+            onDial = { onDialContact(c.phone) },
+            onWhatsApp = { onWhatsAppContact(c.digits) },
+            onToggleFavorite = {
+                haptic(HapticKind.CONFIRM)
+                onToggleFavoriteContact(c.favKey)
+            }
+        )
+    }
+
     actionTarget?.let { target ->
         val isFav = target.packageName in settings.favoritePackages
         AlertDialog(
@@ -570,23 +607,30 @@ fun DrawerScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ContactResultRow(
     contact: ContactEntry,
     pal: Pal,
     haptic: (HapticKind) -> Unit,
+    isFavorite: Boolean,
     onDial: () -> Unit,
-    onWhatsApp: () -> Unit
+    onWhatsApp: () -> Unit,
+    onLongClick: () -> Unit
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .combinedClickable(onClick = onLongClick, onLongClick = onLongClick)
             .padding(vertical = 7.dp)
     ) {
+        ContactAvatar(contact, pal, 34.dp)
+        Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = contact.name,
+                text = if (isFavorite) "${contact.name} ★" else contact.name,
                 color = pal.ink,
                 fontFamily = pal.primaryFont,
                 fontSize = 15.5.sp,

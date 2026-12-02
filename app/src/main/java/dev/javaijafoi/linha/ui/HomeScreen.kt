@@ -699,10 +699,7 @@ fun HomeScreen(
                                                         allItems = entry.notifItems,
                                                         pal = pal,
                                                         onOpen = {
-                                                            try {
-                                                                notif.contentIntent?.send()
-                                                            } catch (_: PendingIntent.CanceledException) {
-                                                            }
+                                                            dev.javaijafoi.linha.data.NotifStore.open(context, notif)
                                                             expandedNotifId = null
                                                         },
                                                         onReply = { act, replyText ->
@@ -761,10 +758,7 @@ fun HomeScreen(
                                                 allItems = entry.notifItems,
                                                 pal = pal,
                                                 onOpen = {
-                                                    try {
-                                                        notif.contentIntent?.send()
-                                                    } catch (_: PendingIntent.CanceledException) {
-                                                    }
+                                                    dev.javaijafoi.linha.data.NotifStore.open(context, notif)
                                                     expandedNotifId = null
                                                 },
                                                 onReply = { act, replyText ->
@@ -1713,9 +1707,7 @@ private fun NotifExpandedActions(
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (notif.contentIntent != null) {
-                ActionPill("Abrir", pal.ink, pal, onOpen)
-            }
+            ActionPill("Abrir", pal.ink, pal, onOpen)
             ActionPill("Silenciar", pal.muted, pal, onMute)
             if (notif.dismissible) {
                 ActionPill("Dispensar", pal.muted, pal, onDismiss)

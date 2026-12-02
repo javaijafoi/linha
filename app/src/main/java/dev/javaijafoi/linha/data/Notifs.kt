@@ -29,7 +29,8 @@ data class NotifItem(
     val postTimeMs: Long,
     val contentIntent: PendingIntent?,
     val actions: List<NotifAction>,
-    val dismissible: Boolean
+    val dismissible: Boolean,
+    val autoCancel: Boolean = false
 )
 
 object NotifStore {
@@ -104,6 +105,57 @@ object NotifStore {
         _notifs.value = _notifs.value.filterNot { it.key == key }
     }
 
+    /**
+     * Opções para disparar o PendingIntent de outro app. No Android 14+ quem dispara precisa
+     * emprestar a permissão de abrir tela; sem isso o sistema bloqueia em silêncio
+     * (o Teams, o Claude etc. não abriam).
+     */
+    private fun launchOptions(): Bundle? {
+        return try {
+            val opts = android.app.ActivityOptions.makeBasic()
+            if (android.os.Build.VERSION.SDK_INT >= 34) {
+                opts.setPendingIntentBackgroundActivityStartMode(
+                    android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                )
+            }
+            opts.toBundle()
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun sendWithOptions(context: Context, pi: PendingIntent, fillIn: Intent? = null) {
+        pi.send(context, 0, fillIn, null, null, null, launchOptions())
+    }
+
+    /** Abre a notificação; se não der, abre o app que a mandou. */
+    fun open(context: Context, item: NotifItem): Boolean {
+        val pi = item.contentIntent
+        var opened = false
+        if (pi != null) {
+            try {
+                sendWithOptions(context, pi)
+                // Se o intent não for uma tela (broadcast/serviço), abre também o app.
+                opened = android.os.Build.VERSION.SDK_INT < 31 || pi.isActivity
+            } catch (_: Throwable) {
+            }
+        }
+        if (!opened) {
+            opened = try {
+                val launch = context.packageManager.getLaunchIntentForPackage(item.packageName)
+                if (launch != null) {
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(launch)
+                    true
+                } else false
+            } catch (_: Throwable) {
+                false
+            }
+        }
+        if (opened && item.autoCancel) dismiss(item.key)
+        return opened
+    }
+
     fun reply(context: Context, action: NotifAction, replyText: String): Boolean {
         val remote = action.remoteInput ?: return false
         return try {
@@ -112,7 +164,7 @@ object NotifStore {
                 putCharSequence(remote.resultKey, replyText)
             }
             RemoteInput.addResultsToIntent(arrayOf(remote), intent, bundle)
-            action.intent.send(context, 0, intent)
+            sendWithOptions(context, action.intent, intent)
             true
         } catch (_: Throwable) {
             false
@@ -191,7 +243,8 @@ object NotifStore {
             postTimeMs = sbn.postTime,
             contentIntent = n.contentIntent,
             actions = actions,
-            dismissible = sbn.isClearable
+            dismissible = sbn.isClearable,
+            autoCancel = (n.flags and Notification.FLAG_AUTO_CANCEL) != 0
         )
     }
 }

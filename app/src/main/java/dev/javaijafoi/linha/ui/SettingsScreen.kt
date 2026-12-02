@@ -230,6 +230,10 @@ fun SettingsScreen(
                     OptionRow("Agrupar notificações", listOf(true, false), settings.groupNotifs, pal, label = { if (it) "Por pessoa/app" else "Uma por uma" }) { v ->
                         actions.onUpdate { it.copy(groupNotifs = v) }
                     }
+                    OptionRow("Deslizar notificação", listOf(true, false), settings.swipeRightDeletes, pal, label = { if (it) "→ apaga · ← arquiva" else "← apaga · → arquiva" }) { v ->
+                        actions.onUpdate { it.copy(swipeRightDeletes = v) }
+                    }
+                    Text("Arquivar tira só do Linha; a notificação continua na barra do celular.", color = pal.dim, fontSize = 11.5.sp)
                     OptionRow("Notificações fixas do sistema", listOf(true, false), settings.hideOngoingNotifs, pal, label = { if (it) "Esconder" else "Mostrar" }) { v ->
                         actions.onUpdate { it.copy(hideOngoingNotifs = v) }
                     }
@@ -339,7 +343,13 @@ fun SettingsScreen(
             }
 
             item {
-                SettingGroup("Agendas exibidas", cardUi, lineUi, pal) {
+                val calCount = if (settings.calendarFilterConfigured) settings.selectedCalendarIds.size
+                else calendars.count { it.visible }
+                SettingGroup(
+                    "Agendas exibidas", cardUi, lineUi, pal,
+                    collapsible = true,
+                    summary = "$calCount ${if (calCount == 1) "marcada" else "marcadas"}"
+                ) {
                     if (!hasCalendarPerm) {
                         PermissionRow("Permissão de agenda", "Necessária para listar agendas do aparelho", "Permitir", pal, false, actions.onRequestCalendarPerm)
                     }
@@ -608,10 +618,12 @@ private fun SettingGroup(
     cardBg: Color,
     borderColor: Color,
     pal: Pal,
+    collapsible: Boolean = false,
+    summary: String? = null,
     content: @Composable () -> Unit
 ) {
-    // Grupos começam fechados; um toque no título abre (a tela fica curta e fácil de achar as coisas).
-    var open by androidx.compose.runtime.saveable.rememberSaveable(title) { androidx.compose.runtime.mutableStateOf(false) }
+    // Só grupos marcados como "collapsible" (a lista de agendas) começam recolhidos.
+    var open by androidx.compose.runtime.saveable.rememberSaveable(title) { androidx.compose.runtime.mutableStateOf(!collapsible) }
     Column(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier
@@ -625,16 +637,22 @@ private fun SettingGroup(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { open = !open }
-                .padding(14.dp)
+                .then(if (collapsible) Modifier.clickable { open = !open } else Modifier)
+                .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = if (open) 0.dp else 14.dp)
         ) {
             Text(title, color = pal.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Text(if (open) "▴" else "▾", color = pal.muted, fontSize = 14.sp)
+            if (collapsible) {
+                if (!open && summary != null) {
+                    Text(summary, color = pal.dim, fontSize = 12.sp)
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(if (open) "▴" else "▾", color = pal.dim, fontSize = 12.sp)
+            }
         }
         if (open) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp)
+                modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 14.dp)
             ) {
                 content()
             }

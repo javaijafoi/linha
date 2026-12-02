@@ -114,6 +114,8 @@ data class HomeData(
     val weather: Weather?,
     val alarm: AlarmInfo?,
     val favoriteApps: List<AppEntry>,
+    /** Pessoas escolhidas para o rodapé (vêm antes dos apps). */
+    val dockContacts: List<dev.javaijafoi.linha.data.ContactEntry> = emptyList(),
     val hasNotifAccess: Boolean,
     val hasCalendarPerm: Boolean,
     /** Versão nova disponível no GitHub (null se não há). */
@@ -131,12 +133,16 @@ data class HomeActions(
     val onOpenClock: () -> Unit,
     val onOpenCalendar: (CalEvent?) -> Unit,
     val onDismissNotif: (NotifItem) -> Unit,
+    /** Some só do Linha (fica na barra do celular). */
+    val onArchiveNotif: (NotifItem) -> Unit = {},
     val onReplyNotif: (NotifItem, NotifAction, String) -> Unit,
     val onMuteApp: (String) -> Unit,
     val onLaunchApp: (AppEntry) -> Unit,
     val onOpenNotifPermission: () -> Unit,
     val onOpenCalendarPermission: () -> Unit,
     val onOpenUpdate: () -> Unit = {},
+    /** Toque numa pessoa do rodapé: WhatsApp, ou liga se ela não tiver. */
+    val onOpenContact: (dev.javaijafoi.linha.data.ContactEntry) -> Unit = {},
     val onLoadMoreDays: () -> Unit = {},
     val onViewMonthChanged: (year: Int, month: Int) -> Unit = { _, _ -> },
     val onEnsureDateLoaded: (dayStartMs: Long) -> Unit = {}
@@ -382,6 +388,14 @@ fun HomeScreen(
                     onSelectDay = { key, ms -> selectDay(key, ms) },
                     onToggleMonth = { monthExpanded = !monthExpanded }
                 )
+                if (settings.weatherMode != WeatherMode.AVISOS) {
+                    DayHoursRow(
+                        weather = data.weather,
+                        dayKey = if (settings.dayTapMode == DayTapMode.FILTRAR) selectedDayKey else visibleDayKey,
+                        nowMs = data.nowMs,
+                        pal = pal
+                    )
+                }
             }
             TopStripMode.CLIMA -> {
                 if (settings.weatherMode == WeatherMode.FAIXA && data.weather != null && data.weather.hours.isNotEmpty()) {
@@ -646,11 +660,16 @@ fun HomeScreen(
                                 val expanded = expandedNotifId == entry.id
                                 Box(modifier = Modifier.animateItem()) {
                                     SwipeDismissWrapper(
-                                        enabled = entry.notif?.dismissible == true,
+                                        enabled = entry.notif != null,
+                                        canDelete = entry.notif?.dismissible == true,
+                                        rightDeletes = settings.swipeRightDeletes,
                                         pal = pal,
                                         haptic = haptic,
-                                        onDismiss = {
+                                        onDelete = {
                                             entry.notifItems.forEach { actions.onDismissNotif(it) }
+                                        },
+                                        onArchive = {
+                                            entry.notifItems.forEach { actions.onArchiveNotif(it) }
                                         }
                                     ) {
                                         Column {
@@ -703,11 +722,16 @@ fun HomeScreen(
                         val expanded = expandedNotifId == entry.id
                         Box(modifier = Modifier.animateItem()) {
                             SwipeDismissWrapper(
-                                enabled = entry.notif?.dismissible == true,
+                                enabled = entry.notif != null,
+                                canDelete = entry.notif?.dismissible == true,
+                                rightDeletes = settings.swipeRightDeletes,
                                 pal = pal,
                                 haptic = haptic,
-                                onDismiss = {
+                                onDelete = {
                                     entry.notifItems.forEach { actions.onDismissNotif(it) }
+                                },
+                                onArchive = {
+                                    entry.notifItems.forEach { actions.onArchiveNotif(it) }
                                 }
                             ) {
                                 Column {
@@ -1001,7 +1025,7 @@ fun HomeScreen(
         }
 
         // Optional footer favorites (default is NENHUM)
-        if (settings.favMode != FavMode.NENHUM && data.favoriteApps.isNotEmpty()) {
+        if (settings.favMode != FavMode.NENHUM && (data.favoriteApps.isNotEmpty() || data.dockContacts.isNotEmpty())) {
             Spacer(Modifier.height(6.dp))
             when (settings.favMode) {
                 FavMode.NOMES -> {
@@ -1034,7 +1058,19 @@ fun HomeScreen(
                             .padding(vertical = 6.dp, horizontal = 8.dp),
                         horizontalArrangement = Arrangement.SpaceAround
                     ) {
-                        data.favoriteApps.take(4).forEach { app ->
+                        val people = data.dockContacts.take(5)
+                        people.forEach { c ->
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .clickable { actions.onOpenContact(c) }
+                            ) {
+                                ContactAvatar(c, pal, 30.dp)
+                            }
+                        }
+                        data.favoriteApps.take(5 - people.size).forEach { app ->
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
@@ -1292,28 +1328,43 @@ private fun findTimelineDayIndex(
     return null
 }
 
+/**
+ * Deslizar uma notificação: um lado apaga (some também da barra do celular), o outro arquiva
+ * (some só do Linha). Qual lado faz o quê vem dos Ajustes. Notificação que não dá para apagar
+ * (serviço fixo) arquiva nos dois lados.
+ */
 @Composable
 private fun SwipeDismissWrapper(
     enabled: Boolean,
+    canDelete: Boolean,
+    rightDeletes: Boolean,
     pal: Pal,
     haptic: (HapticKind) -> Unit,
-    onDismiss: () -> Unit,
+    onDelete: () -> Unit,
+    onArchive: () -> Unit,
     content: @Composable () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val offsetX = remember { Animatable(0f) }
     var crossedThreshold by remember { mutableStateOf(false) }
+    val threshold = 110f
+
+    fun actionFor(dx: Float): Boolean /* true = apagar */ {
+        val towardRight = dx > 0f
+        val deletes = if (rightDeletes) towardRight else !towardRight
+        return deletes && canDelete
+    }
 
     Box(
         modifier = if (enabled) {
-            Modifier.pointerInput(Unit) {
+            Modifier.pointerInput(canDelete, rightDeletes) {
                 detectHorizontalDragGestures(
                     onDragStart = { crossedThreshold = false },
                     onHorizontalDrag = { change, dragAmount ->
                         change.consume()
-                        val next = (offsetX.value + dragAmount).coerceAtMost(0f)
+                        val next = offsetX.value + dragAmount
                         scope.launch { offsetX.snapTo(next) }
-                        val nowCrossed = next <= -110f
+                        val nowCrossed = kotlin.math.abs(next) >= threshold
                         if (nowCrossed != crossedThreshold) {
                             crossedThreshold = nowCrossed
                             if (nowCrossed) haptic(HapticKind.TICK)
@@ -1321,15 +1372,13 @@ private fun SwipeDismissWrapper(
                     },
                     onDragEnd = {
                         scope.launch {
-                            if (offsetX.value <= -110f) {
+                            val dx = offsetX.value
+                            if (kotlin.math.abs(dx) >= threshold) {
                                 haptic(HapticKind.CONFIRM)
-                                offsetX.animateTo(-420f, tween(160))
-                                onDismiss()
+                                offsetX.animateTo(if (dx > 0) 420f else -420f, tween(160))
+                                if (actionFor(dx)) onDelete() else onArchive()
                             } else {
-                                offsetX.animateTo(
-                                    0f,
-                                    spring(dampingRatio = 0.62f, stiffness = 420f)
-                                )
+                                offsetX.animateTo(0f, spring(dampingRatio = 0.62f, stiffness = 420f))
                             }
                             crossedThreshold = false
                         }
@@ -1346,13 +1395,15 @@ private fun SwipeDismissWrapper(
             Modifier
         }
     ) {
-        val progress = ((-offsetX.value) / 110f).coerceIn(0f, 1f)
+        val dx = offsetX.value
+        val progress = (kotlin.math.abs(dx) / threshold).coerceIn(0f, 1f)
         if (enabled && progress > 0.02f) {
             Box(
-                contentAlignment = Alignment.CenterEnd,
+                // O rótulo aparece no lado que a linha vai descobrindo.
+                contentAlignment = if (dx > 0) Alignment.CenterStart else Alignment.CenterEnd,
                 modifier = Modifier
                     .matchParentSize()
-                    .padding(end = 8.dp)
+                    .padding(horizontal = 8.dp)
             ) {
                 Box(
                     modifier = Modifier
@@ -1366,7 +1417,7 @@ private fun SwipeDismissWrapper(
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
-                        text = "dispensar",
+                        text = if (actionFor(dx)) "apagar" else "arquivar",
                         color = if (crossedThreshold) pal.accent else pal.muted,
                         fontFamily = pal.timeFont,
                         fontSize = 10.5.sp

@@ -28,7 +28,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Icon
@@ -181,22 +180,12 @@ fun AgendaDayStrip(
                     val wx = weather?.dayFor(key)
                     if (weather != null && weather.days.isNotEmpty()) {
                         Spacer(Modifier.height(1.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = wx?.let { "${it.maxC}°" } ?: " ",
-                                color = pal.dim,
-                                fontFamily = pal.timeFont,
-                                fontSize = 9.sp
-                            )
-                            if (wx?.isRain == true) {
-                                Icon(
-                                    imageVector = Icons.Rounded.WaterDrop,
-                                    contentDescription = "chuva",
-                                    tint = pal.rain,
-                                    modifier = Modifier.size(8.dp)
-                                )
-                            }
-                        }
+                        Text(
+                            text = wx?.let { "${it.maxC}°" + if (it.isRain) RAIN_MARK else "" } ?: " ",
+                            color = pal.dim,
+                            fontFamily = pal.timeFont,
+                            fontSize = 9.sp
+                        )
                     }
                 }
             }
@@ -469,4 +458,47 @@ fun parseDayKeyOrDefault(key: String, fallbackMs: Long): Long {
     val m = parts[1].toIntOrNull() ?: return fallbackMs
     val d = parts[2].toIntOrNull() ?: return fallbackMs
     return startOfDayMs(y, m - 1, d)
+}
+
+
+/** Guarda-chuva como letra (não emoji), na cor do texto. */
+const val RAIN_MARK = "\u2602\uFE0E"
+
+/**
+ * Clima por hora do dia escolhido na faixa de 7 dias (6h a 21h, de 3 em 3 horas).
+ * Hoje mostra só as horas que ainda não passaram.
+ */
+@Composable
+fun DayHoursRow(
+    weather: dev.javaijafoi.linha.data.Weather?,
+    dayKey: String,
+    nowMs: Long,
+    pal: Pal
+) {
+    val hours = weather?.hoursByDay?.get(dayKey).orEmpty()
+        .filter { it.epochMs >= nowMs - 60 * 60_000L }
+    if (hours.isEmpty()) return
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp, start = 4.dp, end = 40.dp),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        hours.forEach { h ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = h.hourLabel,
+                    color = pal.dim,
+                    fontFamily = pal.timeFont,
+                    fontSize = 10.sp
+                )
+                Text(
+                    text = " ${h.tempC}°" + if (h.isRain) RAIN_MARK else "",
+                    color = pal.muted,
+                    fontFamily = pal.timeFont,
+                    fontSize = 10.5.sp
+                )
+            }
+        }
+    }
 }

@@ -489,6 +489,7 @@ class MainActivity : ComponentActivity() {
                             weather = weather,
                             alarm = alarm,
                             favoriteApps = favoriteApps,
+                            dockContacts = settings.dockContacts.mapNotNull { k -> contacts.firstOrNull { it.favKey == k } },
                             hasNotifAccess = hasNotifAccess,
                             hasCalendarPerm = hasCalPerm,
                             updateVersion = when (val u = updateState) {
@@ -509,6 +510,7 @@ class MainActivity : ComponentActivity() {
                             onOpenClock = { openClockApp() },
                             onOpenCalendar = { ev -> openCalendarApp(ev) },
                             onDismissNotif = { item -> NotifStore.dismiss(item.key) },
+                            onArchiveNotif = { item -> NotifStore.archive(item.key) },
                             onReplyNotif = { item, act, txt ->
                                 if (NotifStore.reply(this@MainActivity, act, txt)) {
                                     NotifStore.dismiss(item.key)
@@ -522,6 +524,10 @@ class MainActivity : ComponentActivity() {
                             },
                             onLaunchApp = { entry -> appsRepo.launch(entry) },
                             onOpenNotifPermission = { openNotificationListenerSettings() },
+                            onOpenContact = { c ->
+                                val wa = c.whatsappDigits
+                                if (wa != null) openWhatsApp(wa) else openDialer(c.phone)
+                            },
                             onOpenCalendarPermission = {
                                 permLauncher.launch(arrayOf(Manifest.permission.READ_CALENDAR))
                             },
@@ -554,6 +560,13 @@ class MainActivity : ComponentActivity() {
                         },
                         onDialContact = { phone -> openDialer(phone) },
                         onWhatsAppContact = { digits -> openWhatsApp(digits) },
+                        onToggleDockContact = { key ->
+                            settingsStore.update { cur ->
+                                val next = if (key in cur.dockContacts) cur.dockContacts - key
+                                else (cur.dockContacts + key).takeLast(5)
+                                cur.copy(dockContacts = next, favMode = if (cur.favMode == dev.javaijafoi.linha.data.FavMode.NENHUM) dev.javaijafoi.linha.data.FavMode.ICONES else cur.favMode)
+                            }
+                        },
                         onToggleFavoriteContact = { key ->
                             settingsStore.update { cur ->
                                 val next = if (key in cur.favoriteContacts) cur.favoriteContacts - key

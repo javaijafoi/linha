@@ -92,7 +92,9 @@ data class Weather(
     val heatAlertText: String? = null,
     val cityLabel: String = "São Paulo",
     val days: List<DayWeather> = emptyList(),
-    val fetchedMs: Long = 0L
+    val fetchedMs: Long = 0L,
+    /** Horas de cada dia (6h, 9h, 12h, 15h, 18h, 21h), chave yyyy-MM-dd. */
+    val hoursByDay: Map<String, List<Hour>> = emptyMap()
 ) {
     fun dayFor(dayKey: String): DayWeather? = days.firstOrNull { it.dayKey == dayKey }
 }
@@ -518,7 +520,12 @@ suspend fun loadWeather(context: Context): Weather? = withContext(Dispatchers.IO
             heatAlertText = if (rainAlert == null) heatAlert?.let { "Calor de ${it.tempC}° no pico" } else null,
             cityLabel = cityLabel,
             days = daysAdj,
-            fetchedMs = nowMs
+            fetchedMs = nowMs,
+            hoursByDay = allHours.groupBy {
+                SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date(it.epochMs))
+            }.mapValues { (_, hs) ->
+                hs.filter { h -> h.hourLabel.removeSuffix("h").toIntOrNull()?.let { it in 6..21 && it % 3 == 0 } == true }
+            }
         )
     } catch (_: Throwable) {
         null

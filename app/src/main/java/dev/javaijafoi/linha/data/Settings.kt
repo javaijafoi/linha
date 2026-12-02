@@ -129,7 +129,7 @@ enum class TomorrowMode(val key: String, val label: String) {
 enum class FavMode(val key: String, val label: String) {
     NENHUM("nenhum", "Nenhum"),
     NOMES("nomes", "3 nomes"),
-    ICONES("icones", "4 ícones");
+    ICONES("icones", "5 ícones");
 
     companion object {
         fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: NENHUM
@@ -259,8 +259,12 @@ data class LauncherSettings(
     val discoverButton: Boolean = true,
     /** Notificações fixas (serviços do sistema, "em execução") ficam fora da linha do tempo. */
     val hideOngoingNotifs: Boolean = true,
+    /** Deslizar notificação para a direita apaga (e para a esquerda arquiva). false = invertido. */
+    val swipeRightDeletes: Boolean = true,
     /** Contatos favoritos (chave estável "contactId:últimos8dígitos"), na aba Favoritos. */
     val favoriteContacts: List<String> = emptyList(),
+    /** Pessoas que aparecem no rodapé da home (antes dos apps; no máximo 5 itens no total). */
+    val dockContacts: List<String> = emptyList(),
     val wizardDone: Boolean = false,
     val favoritePackages: List<String> = emptyList(),
     val selectedCalendarIds: Set<Long> = emptySet(),
@@ -329,6 +333,9 @@ class SettingsStore(context: Context) {
             drawerSwipeSwitchesTabs = prefs.getBoolean("drawer_swipe_switches_tabs", true),
             discoverButton = prefs.getBoolean("discover_button", true),
             hideOngoingNotifs = prefs.getBoolean("hide_ongoing_notifs", true),
+            swipeRightDeletes = prefs.getBoolean("swipe_right_deletes", true),
+            dockContacts = (prefs.getString("dock_contacts", "") ?: "")
+                .split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
             favoriteContacts = (prefs.getString("favorite_contacts", "") ?: "")
                 .split(',').map { it.trim().substringBefore(':') }.filter { it.isNotEmpty() }.distinct(),
             wizardDone = prefs.getBoolean("wizard_done", false),
@@ -353,6 +360,7 @@ class SettingsStore(context: Context) {
                 wizardDone = cur.wizardDone,
                 favoritePackages = cur.favoritePackages,
                 favoriteContacts = cur.favoriteContacts,
+                dockContacts = cur.dockContacts,
                 selectedCalendarIds = cur.selectedCalendarIds,
                 calendarFilterConfigured = cur.calendarFilterConfigured,
                 mutedNotifPackages = cur.mutedNotifPackages,
@@ -400,7 +408,9 @@ class SettingsStore(context: Context) {
             .putBoolean("drawer_swipe_switches_tabs", s.drawerSwipeSwitchesTabs)
             .putBoolean("discover_button", s.discoverButton)
             .putBoolean("hide_ongoing_notifs", s.hideOngoingNotifs)
+            .putBoolean("swipe_right_deletes", s.swipeRightDeletes)
             .putString("favorite_contacts", s.favoriteContacts.joinToString(","))
+            .putString("dock_contacts", s.dockContacts.joinToString(","))
             .putBoolean("wizard_done", s.wizardDone)
             .putString("favorite_packages", s.favoritePackages.joinToString(","))
             .putStringSet("selected_calendar_ids", s.selectedCalendarIds.map { it.toString() }.toSet())

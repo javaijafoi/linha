@@ -103,6 +103,7 @@ fun DrawerScreen(
     onDialContact: (String) -> Unit = {},
     onWhatsAppContact: (String) -> Unit = {},
     onToggleFavoriteContact: (String) -> Unit = {},
+    onToggleDockContact: (String) -> Unit = {},
     onLaunchApp: (AppEntry) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onOpenAppInfo: (String) -> Unit,
@@ -581,6 +582,11 @@ fun DrawerScreen(
         ContactActionsDialog(
             contact = c,
             isFavorite = c.favKey in settings.favoriteContacts,
+            isInDock = c.favKey in settings.dockContacts,
+            onToggleDock = {
+                haptic(HapticKind.CONFIRM)
+                onToggleDockContact(c.favKey)
+            },
             pal = pal,
             onDismiss = { contactTarget = null },
             onDial = { phone -> onDialContact(phone) },

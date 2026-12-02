@@ -172,6 +172,8 @@ fun ContactActionsDialog(
     isFavorite: Boolean,
     pal: Pal,
     onDismiss: () -> Unit,
+    isInDock: Boolean = false,
+    onToggleDock: () -> Unit = {},
     onDial: (String) -> Unit,
     onWhatsApp: () -> Unit,
     onToggleFavorite: () -> Unit
@@ -197,6 +199,9 @@ fun ContactActionsDialog(
                         Spacer(Modifier.width(8.dp))
                         Text("Ligar $ph", color = pal.ink, fontFamily = pal.timeFont, fontSize = 13.sp)
                     }
+                }
+                TextButton(onClick = { onToggleDock(); onDismiss() }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (isInDock) "Tirar do rodapé da home" else "Pôr no rodapé da home", color = pal.muted)
                 }
                 TextButton(onClick = { onToggleFavorite(); onDismiss() }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Rounded.Star, contentDescription = null, tint = pal.muted, modifier = Modifier.size(16.dp))

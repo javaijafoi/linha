@@ -14,6 +14,7 @@ class LinhaApp : Application() {
         super.onCreate()
         settingsStore = SettingsStore(this)
         appsRepo = AppsRepo(this)
+        dev.javaijafoi.linha.data.NotifStore.init(this)
     }
 
     override fun onTerminate() {

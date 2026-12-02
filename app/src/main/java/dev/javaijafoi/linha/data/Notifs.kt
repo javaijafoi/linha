@@ -60,13 +60,36 @@ object NotifStore {
             }
         }
 
+    // Arquivadas: somem do Linha mas ficam na barra do celular. Guardadas até a notificação sumir.
+    private var prefs: android.content.SharedPreferences? = null
+    private val archived = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    fun init(context: Context) {
+        prefs = context.getSharedPreferences("linha_notifs", Context.MODE_PRIVATE)
+        archived.clear()
+        archived.addAll(prefs?.getStringSet("archived", emptySet()).orEmpty())
+    }
+
+    private fun saveArchived() {
+        prefs?.edit()?.putStringSet("archived", HashSet(archived))?.apply()
+    }
+
+    fun archive(key: String) {
+        archived.add(key)
+        saveArchived()
+        _notifs.value = _notifs.value.filterNot { it.key == key }
+    }
+
     fun refreshFromListener() {
         val service = listenerRef ?: return
         try {
             val active = service.activeNotifications ?: return
             val myPkg = service.packageName
             val pm = service.packageManager
-            val parsed = active.mapNotNull { sbn -> toItem(sbn, myPkg, pm, hideOngoing) }
+            val activeKeys = active.map { it.key }.toSet()
+            if (archived.retainAll(activeKeys)) saveArchived()
+            val parsed = active.filter { it.key !in archived }
+                .mapNotNull { sbn -> toItem(sbn, myPkg, pm, hideOngoing) }
                 .sortedBy { it.postTimeMs }
             _notifs.value = parsed
         } catch (_: Throwable) {

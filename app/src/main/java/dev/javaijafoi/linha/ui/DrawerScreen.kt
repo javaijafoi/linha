@@ -604,50 +604,60 @@ fun DrawerScreen(
 
     actionTarget?.let { target ->
         val isFav = target.packageName in settings.favoritePackages
+        val inDock = "a:${target.packageName}" in settings.dockItems
         AlertDialog(
             onDismissRequest = { actionTarget = null },
             containerColor = Color(0xFF1A1B1E),
             titleContentColor = pal.ink,
             textContentColor = pal.muted,
-            title = { Text(target.label, fontSize = 18.sp, fontWeight = FontWeight.SemiBold) },
-            text = { Text(target.packageName, fontSize = 12.sp) },
-            confirmButton = {
-                TextButton(onClick = {
-                    haptic(HapticKind.CONFIRM)
-                    onToggleFavorite(target.packageName)
-                    actionTarget = null
-                }) {
-                    Icon(Icons.Rounded.Star, contentDescription = null, tint = pal.accent, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = if (isFav) "Remover dos favoritos" else "Adicionar aos favoritos",
-                        color = pal.accent
-                    )
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AppIcon(target, pal, 36.dp, RoundedCornerShape(10.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(target.label, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                        Text(target.packageName, fontSize = 11.sp, color = pal.dim)
+                    }
                 }
             },
-            dismissButton = {
-                Column(horizontalAlignment = Alignment.End) {
-                    val inDock = "a:${target.packageName}" in settings.dockItems
-                    TextButton(onClick = {
+            text = {
+                // Todas as ações numa coluna só, para nenhuma ficar escondida na borda do diálogo.
+                Column {
+                    @Composable
+                    fun action(label: String, color: Color, onClick: () -> Unit) {
+                        Text(
+                            text = label,
+                            color = color,
+                            fontSize = 15.sp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(onClick = onClick)
+                                .padding(horizontal = 8.dp, vertical = 12.dp)
+                        )
+                    }
+                    action(if (isFav) "Remover dos favoritos" else "Adicionar aos favoritos", pal.accent) {
+                        haptic(HapticKind.CONFIRM)
+                        onToggleFavorite(target.packageName)
+                        actionTarget = null
+                    }
+                    action(if (inDock) "Tirar do rodapé" else "Fixar no rodapé", pal.ink) {
                         haptic(HapticKind.CONFIRM)
                         onToggleDockItem("a:${target.packageName}")
                         actionTarget = null
-                    }) {
-                        Text(if (inDock) "Tirar do rodapé" else "Fixar no rodapé", color = pal.ink)
                     }
-                    TextButton(onClick = {
+                    action("Trocar ícone", pal.ink) {
                         iconTarget = target
                         actionTarget = null
-                    }) {
-                        Text("Trocar ícone", color = pal.ink)
                     }
-                    TextButton(onClick = {
+                    action("Informações do app", pal.muted) {
                         onOpenAppInfo(target.packageName)
                         actionTarget = null
-                    }) {
-                        Text("Informações do app", color = pal.muted)
                     }
                 }
+            },
+            confirmButton = {
+                TextButton(onClick = { actionTarget = null }) { Text("Fechar", color = pal.muted) }
             }
         )
     }

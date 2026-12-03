@@ -7,12 +7,15 @@ import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.net.Uri
+import android.os.Build
 import android.os.Process
 import android.os.UserHandle
 import android.provider.Settings
+import android.util.DisplayMetrics
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.CoroutineScope
@@ -32,7 +35,9 @@ data class AppEntry(
     val normalizedLabel: String,
     val installTimeMs: Long,
     val openCount: Int,
-    val icon: ImageBitmap? = null
+    val icon: ImageBitmap? = null,
+    /** Camada monocromática do ícone (Android 13+), só a forma; a cor vem do Linha. */
+    val mono: ImageBitmap? = null
 ) {
     val componentName: ComponentName
         get() = ComponentName(packageName, activityName)
@@ -64,6 +69,7 @@ class AppsRepo(private val context: Context) {
     private val pm = context.packageManager
     private val prefs = context.getSharedPreferences("linha_app_counts", Context.MODE_PRIVATE)
     private val iconCache = mutableMapOf<String, ImageBitmap>()
+    private val monoCache = mutableMapOf<String, ImageBitmap?>()
 
     private val _apps = MutableStateFlow<List<AppEntry>>(emptyList())
     val apps: StateFlow<List<AppEntry>> = _apps.asStateFlow()
@@ -91,19 +97,23 @@ class AppsRepo(private val context: Context) {
             // Load missing icons in background and update once done
             var updated = false
             val withIcons = list.map { app ->
-                val cached = iconCache[app.packageName]
-                if (cached != null) {
-                    app.copy(icon = cached)
-                } else {
-                    val loaded = loadIcon(app)
-                    if (loaded != null) {
-                        iconCache[app.packageName] = loaded
+                var icon = iconCache[app.packageName]
+                if (icon == null) {
+                    icon = loadIcon(app)
+                    if (icon != null) {
+                        iconCache[app.packageName] = icon
                         updated = true
-                        app.copy(icon = loaded)
-                    } else {
-                        app
                     }
                 }
+                val mono = if (monoCache.containsKey(app.packageName)) {
+                    monoCache[app.packageName]
+                } else {
+                    loadMono(app).also {
+                        monoCache[app.packageName] = it
+                        if (it != null) updated = true
+                    }
+                }
+                app.copy(icon = icon, mono = mono)
             }
             if (updated) {
                 _apps.value = withIcons
@@ -141,7 +151,8 @@ class AppsRepo(private val context: Context) {
                     normalizedLabel = normalizeSearchText(label),
                     installTimeMs = installTime,
                     openCount = count,
-                    icon = iconCache[pkg]
+                    icon = iconCache[pkg],
+                    mono = monoCache[pkg]
                 )
             }
             .sortedBy { it.normalizedLabel }
@@ -161,6 +172,48 @@ class AppsRepo(private val context: Context) {
                 null
             }
         }
+    }
+
+    /**
+     * Lê a camada monocromática direto dos recursos do app (sem passar pelo tema do HyperOS,
+     * que entrega ícones já processados). Recorta o centro: é onde o desenho fica.
+     */
+    private fun loadMono(entry: AppEntry): ImageBitmap? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
+        val candidates = buildList {
+            try {
+                val res = pm.getResourcesForApplication(entry.packageName)
+                val ai = pm.getActivityInfo(entry.componentName, 0)
+                val ids = listOf(ai.icon, ai.applicationInfo.icon).filter { it != 0 }.distinct()
+                for (id in ids) {
+                    try {
+                        res.getDrawableForDensity(id, DisplayMetrics.DENSITY_XXXHIGH, null)?.let { add(it) }
+                    } catch (_: Throwable) {
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+            try {
+                add(pm.getActivityIcon(entry.componentName))
+            } catch (_: Throwable) {
+            }
+        }
+        for (d in candidates) {
+            val layer = (d as? AdaptiveIconDrawable)?.monochrome ?: continue
+            return try {
+                val size = 96
+                val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+                val c = Canvas(bmp)
+                // A camada tem 108dp; o desenho fica nos 54dp do meio.
+                val pad = size / 2
+                layer.setBounds(-pad, -pad, size + pad, size + pad)
+                layer.draw(c)
+                bmp.asImageBitmap()
+            } catch (_: Throwable) {
+                null
+            }
+        }
+        return null
     }
 
     fun launch(entry: AppEntry): Boolean {

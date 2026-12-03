@@ -617,6 +617,11 @@ class MainActivity : ComponentActivity() {
                                 cur.copy(favoriteContacts = next)
                             }
                         },
+                        onSetIconOverride = { pkg, ov ->
+                            settingsStore.update { cur ->
+                                cur.copy(iconOverrides = if (ov == null) cur.iconOverrides - pkg else cur.iconOverrides + (pkg to ov))
+                            }
+                        },
                         onLaunchApp = { entry ->
                             appsRepo.launch(entry)
                             screen = Screen.HOME

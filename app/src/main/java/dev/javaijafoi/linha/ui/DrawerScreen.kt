@@ -82,6 +82,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.javaijafoi.linha.data.AppEntry
+import dev.javaijafoi.linha.data.IconOverride
+import dev.javaijafoi.linha.data.IconStyle
 import dev.javaijafoi.linha.data.ContactEntry
 import dev.javaijafoi.linha.data.DrawerFormat
 import dev.javaijafoi.linha.data.DrawerGestureAction
@@ -104,6 +106,7 @@ fun DrawerScreen(
     onWhatsAppContact: (String) -> Unit = {},
     onToggleFavoriteContact: (String) -> Unit = {},
     onToggleDockItem: (String) -> Unit = {},
+    onSetIconOverride: (String, IconOverride?) -> Unit = { _, _ -> },
     onLaunchApp: (AppEntry) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onOpenAppInfo: (String) -> Unit,
@@ -115,6 +118,7 @@ fun DrawerScreen(
     val haptic = rememberHaptic(settings.hapticsEnabled)
     var query by remember { mutableStateOf("") }
     var actionTarget by remember { mutableStateOf<AppEntry?>(null) }
+    var iconTarget by remember { mutableStateOf<AppEntry?>(null) }
     var contactTarget by remember { mutableStateOf<ContactEntry?>(null) }
     val favContacts = remember(contacts, settings.favoriteContacts) {
         val byKey = contacts.associateBy { it.favKey }
@@ -632,12 +636,70 @@ fun DrawerScreen(
                         Text(if (inDock) "Tirar do rodapé" else "Fixar no rodapé", color = pal.ink)
                     }
                     TextButton(onClick = {
+                        iconTarget = target
+                        actionTarget = null
+                    }) {
+                        Text("Trocar ícone", color = pal.ink)
+                    }
+                    TextButton(onClick = {
                         onOpenAppInfo(target.packageName)
                         actionTarget = null
                     }) {
                         Text("Informações do app", color = pal.muted)
                     }
                 }
+            }
+        )
+    }
+
+    iconTarget?.let { target ->
+        val current = settings.iconOverrides[target.packageName]
+        AlertDialog(
+            onDismissRequest = { iconTarget = null },
+            containerColor = Color(0xFF1A1B1E),
+            titleContentColor = pal.ink,
+            textContentColor = pal.muted,
+            title = { Text("Ícone de ${target.label}", fontSize = 18.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val options = listOf<Pair<IconOverride?, String>>(null to "Seguir o estilo dos Ajustes") +
+                        IconOverride.entries.map { it to it.label }
+                    options.forEach { (opt, label) ->
+                        val selected = opt == current
+                        val missingMono = opt == IconOverride.MONO && target.mono == null
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (selected) pal.accent.copy(alpha = 0.14f) else Color.Transparent)
+                                .clickable {
+                                    haptic(HapticKind.CONFIRM)
+                                    onSetIconOverride(target.packageName, opt)
+                                    iconTarget = null
+                                }
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            AppIcon(
+                                target, pal, 36.dp, RoundedCornerShape(10.dp),
+                                force = opt ?: run {
+                                    // Prévia do estilo geral, ignorando a escolha à mão atual.
+                                    if (settings.iconStyle == IconStyle.MONO) IconOverride.MONO else IconOverride.ORIGINAL
+                                }
+                            )
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(label, color = if (selected) pal.accent else pal.ink, fontSize = 15.sp)
+                                if (missingMono) {
+                                    Text("Este app não traz versão de uma cor; mostra a letra", color = pal.dim, fontSize = 11.5.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { iconTarget = null }) { Text("Fechar", color = pal.muted) }
             }
         )
     }
@@ -1038,31 +1100,7 @@ private fun AppAvatar(
     shape: androidx.compose.ui.graphics.Shape,
     pal: Pal
 ) {
-    val bmp = app.icon
-    if (bmp != null) {
-        Image(
-            bitmap = bmp,
-            contentDescription = app.label,
-            modifier = Modifier
-                .size(sizeDp.dp)
-                .clip(shape)
-        )
-    } else {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(sizeDp.dp)
-                .clip(shape)
-                .background(Color(0xFF1C1C1C))
-        ) {
-            Text(
-                text = app.label.firstOrNull()?.uppercase() ?: "?",
-                color = pal.muted,
-                fontSize = (sizeDp / 2.6).sp,
-                fontWeight = FontWeight.Medium
-            )
-        }
-    }
+    AppIcon(app, pal, sizeDp.dp, shape)
 }
 
 private fun formatInstallAge(nowMs: Long, installMs: Long): String {

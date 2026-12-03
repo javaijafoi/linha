@@ -1082,12 +1082,7 @@ fun HomeScreen(
                                 when (item) {
                                     is DockEntry.Person -> ContactAvatar(item.contact, pal, 30.dp)
                                     is DockEntry.App -> {
-                                        val bmp = item.app.icon
-                                        if (bmp != null) {
-                                            Image(bitmap = bmp, contentDescription = item.app.label, modifier = Modifier.size(30.dp).clip(CircleShape))
-                                        } else {
-                                            Text(item.app.label.take(1), color = pal.ink, fontSize = 15.sp)
-                                        }
+                                        AppIcon(item.app, pal, 30.dp, CircleShape)
                                     }
                                 }
                             }

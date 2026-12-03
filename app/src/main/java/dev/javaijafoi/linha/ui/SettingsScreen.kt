@@ -1,5 +1,10 @@
 package dev.javaijafoi.linha.ui
 
+import dev.javaijafoi.linha.data.IconBg
+import dev.javaijafoi.linha.data.IconColor
+import dev.javaijafoi.linha.data.IconFallback
+import dev.javaijafoi.linha.data.IconStyle
+
 import androidx.compose.foundation.background
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.setValue
@@ -167,6 +172,56 @@ fun SettingsScreen(
                     }
                     OptionRow("Horários da lista", TimeFont.entries, settings.timeFont, pal, label = { it.label }) { v ->
                         actions.onUpdate { it.copy(timeFont = v) }
+                    }
+                }
+            }
+
+            item {
+                SettingGroup("Personalização", cardUi, lineUi, pal) {
+                    // Prévia com os apps do rodapé (ou os primeiros com ícone).
+                    val byPkg = apps.associateBy { it.packageName }
+                    val sample = (settings.dockItems.filter { it.startsWith("a:") }.mapNotNull { byPkg[it.drop(2)] } +
+                        apps.filter { it.icon != null }).distinctBy { it.packageName }.take(5)
+                    if (sample.isNotEmpty()) {
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceAround,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)
+                        ) {
+                            sample.forEach { AppIcon(it, pal, 40.dp, CircleShape) }
+                        }
+                    }
+                    OptionRow("Ícones dos apps", IconStyle.entries, settings.iconStyle, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(iconStyle = v) }
+                    }
+                    OptionRow("Cor do ícone", IconColor.entries, settings.iconColor, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(iconColor = v) }
+                    }
+                    OptionRow("Fundo do ícone", IconBg.entries, settings.iconBg, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(iconBg = v) }
+                    }
+                    OptionRow("App sem versão de uma cor", IconFallback.entries, settings.iconFallback, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(iconFallback = v) }
+                    }
+                    val withMono = apps.count { it.mono != null }
+                    Text(
+                        text = "$withMono de ${apps.size} apps trazem versão de uma cor. Para trocar o ícone de um app, segure o app na gaveta.",
+                        color = pal.dim,
+                        fontFamily = pal.primaryFont,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
+                    )
+                    if (settings.iconOverrides.isNotEmpty()) {
+                        val n = settings.iconOverrides.size
+                        Text(
+                            text = "Voltar ${if (n == 1) "1 ícone trocado" else "$n ícones trocados"} à mão para o estilo geral",
+                            color = pal.accent,
+                            fontFamily = pal.primaryFont,
+                            fontSize = 14.sp,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { actions.onUpdate { it.copy(iconOverrides = emptyMap()) } }
+                                .padding(vertical = 8.dp)
+                        )
                     }
                 }
             }

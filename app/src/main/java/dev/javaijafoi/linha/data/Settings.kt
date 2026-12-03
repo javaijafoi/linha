@@ -212,6 +212,53 @@ enum class DrawerGestureAction(val key: String, val label: String) {
     }
 }
 
+enum class IconStyle(val key: String, val label: String) {
+    ORIGINAL("original", "Originais"),
+    MONO("mono", "Monocromáticos");
+
+    companion object {
+        fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: ORIGINAL
+    }
+}
+
+enum class IconColor(val key: String, val label: String) {
+    BRANCO("branco", "Branco"),
+    DESTAQUE("destaque", "Cor de destaque");
+
+    companion object {
+        fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: BRANCO
+    }
+}
+
+enum class IconBg(val key: String, val label: String) {
+    NENHUM("nenhum", "Sem fundo"),
+    CIRCULO("circulo", "Círculo");
+
+    companion object {
+        fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: NENHUM
+    }
+}
+
+enum class IconFallback(val key: String, val label: String) {
+    LETRA("letra", "Letra inicial"),
+    CINZA("cinza", "Original em cinza");
+
+    companion object {
+        fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: LETRA
+    }
+}
+
+/** Ícone escolhido à mão para um app (segurar o app > Trocar ícone). */
+enum class IconOverride(val key: String, val label: String) {
+    ORIGINAL("original", "Original"),
+    MONO("mono", "Monocromático"),
+    LETRA("letra", "Letra inicial");
+
+    companion object {
+        fun fromKey(k: String?) = entries.firstOrNull { it.key == k }
+    }
+}
+
 data class IcsFeed(
     val id: Long,
     val name: String,
@@ -274,7 +321,14 @@ data class LauncherSettings(
     val calendarFilterConfigured: Boolean = false,
     val mutedNotifPackages: Set<String> = emptySet(),
     val enabledNewsSources: Set<String> = DEFAULT_NEWS_SOURCES,
-    val icsFeeds: List<IcsFeed> = emptyList()
+    val icsFeeds: List<IcsFeed> = emptyList(),
+    /** Personalização dos ícones dos apps. */
+    val iconStyle: IconStyle = IconStyle.ORIGINAL,
+    val iconColor: IconColor = IconColor.BRANCO,
+    val iconBg: IconBg = IconBg.NENHUM,
+    val iconFallback: IconFallback = IconFallback.LETRA,
+    /** pacote -> ícone escolhido à mão; vale mais que o estilo geral. */
+    val iconOverrides: Map<String, IconOverride> = emptyMap()
 ) {
     companion object {
         val DEFAULT_NEWS_SOURCES = setOf("g1", "tecnoblog", "folha")
@@ -346,7 +400,17 @@ class SettingsStore(context: Context) {
             calendarFilterConfigured = prefs.getBoolean("calendar_filter_configured", false),
             mutedNotifPackages = muted.toSet(),
             enabledNewsSources = news.toSet(),
-            icsFeeds = feeds
+            icsFeeds = feeds,
+            iconStyle = IconStyle.fromKey(prefs.getString("icon_style", null)),
+            iconColor = IconColor.fromKey(prefs.getString("icon_color", null)),
+            iconBg = IconBg.fromKey(prefs.getString("icon_bg", null)),
+            iconFallback = IconFallback.fromKey(prefs.getString("icon_fallback", null)),
+            iconOverrides = (prefs.getString("icon_overrides", "") ?: "").split(',')
+                .mapNotNull { pair ->
+                    val pkg = pair.substringBefore('=').trim()
+                    val ov = IconOverride.fromKey(pair.substringAfter('=', "").trim())
+                    if (pkg.isEmpty() || ov == null) null else pkg to ov
+                }.toMap()
         )
     }
 
@@ -367,7 +431,8 @@ class SettingsStore(context: Context) {
                 calendarFilterConfigured = cur.calendarFilterConfigured,
                 mutedNotifPackages = cur.mutedNotifPackages,
                 enabledNewsSources = cur.enabledNewsSources,
-                icsFeeds = cur.icsFeeds
+                icsFeeds = cur.icsFeeds,
+                iconOverrides = cur.iconOverrides
             )
         }
     }
@@ -420,6 +485,11 @@ class SettingsStore(context: Context) {
             .putStringSet("muted_notif_packages", s.mutedNotifPackages)
             .putStringSet("enabled_news_sources", s.enabledNewsSources)
             .putString("ics_feeds_json", encodeIcsFeeds(s.icsFeeds))
+            .putString("icon_style", s.iconStyle.key)
+            .putString("icon_color", s.iconColor.key)
+            .putString("icon_bg", s.iconBg.key)
+            .putString("icon_fallback", s.iconFallback.key)
+            .putString("icon_overrides", s.iconOverrides.entries.joinToString(",") { "${it.key}=${it.value.key}" })
             .apply()
     }
 

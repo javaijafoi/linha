@@ -36,6 +36,9 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -193,6 +196,30 @@ fun SettingsScreen(
                     OptionRow("Ícones dos apps", IconStyle.entries, settings.iconStyle, pal, label = { it.label }) { v ->
                         actions.onUpdate { it.copy(iconStyle = v) }
                     }
+                    if (settings.iconStyle == IconStyle.PACOTE) {
+                        val linha = LocalContext.current.applicationContext as dev.javaijafoi.linha.LinhaApp
+                        val packs by produceState<List<dev.javaijafoi.linha.data.IconPackInfo>?>(null) {
+                            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { linha.iconPacks.installedPacks() }
+                        }
+                        val list = packs
+                        if (list != null && list.isEmpty()) {
+                            Text(
+                                text = "Nenhum pacote de ícones instalado. Os gratuitos Arcticons (linha fina) e Lawnicons estão na Play Store e no F-Droid; depois de instalar, volte aqui.",
+                                color = pal.muted,
+                                fontFamily = pal.primaryFont,
+                                fontSize = 12.5.sp,
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            )
+                        } else if (list != null) {
+                            val selected = list.firstOrNull { it.packageName == settings.iconPack }
+                            OptionRow("Pacote", list, selected ?: list.first(), pal, label = { it.label }) { v ->
+                                actions.onUpdate { it.copy(iconPack = v.packageName) }
+                            }
+                            if (selected == null) {
+                                LaunchedEffect(list) { actions.onUpdate { it.copy(iconPack = list.first().packageName) } }
+                            }
+                        }
+                    }
                     OptionRow("Cor do ícone", IconColor.entries, settings.iconColor, pal, label = { it.label }) { v ->
                         actions.onUpdate { it.copy(iconColor = v) }
                     }
@@ -204,7 +231,7 @@ fun SettingsScreen(
                     }
                     val withMono = apps.count { it.mono != null }
                     Text(
-                        text = "$withMono de ${apps.size} apps trazem versão de uma cor. Para trocar o ícone de um app, segure o app na gaveta.",
+                        text = "$withMono de ${apps.size} apps trazem versão de uma cor; os outros ganham um desenho parecido ou a letra. Para escolher o ícone de um app (desenhos do Linha ou de um pacote), segure o app na gaveta > Trocar ícone.",
                         color = pal.dim,
                         fontFamily = pal.primaryFont,
                         fontSize = 12.sp,

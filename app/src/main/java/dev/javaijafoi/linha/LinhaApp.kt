@@ -9,11 +9,14 @@ class LinhaApp : Application() {
         private set
     lateinit var appsRepo: AppsRepo
         private set
+    lateinit var iconPacks: dev.javaijafoi.linha.data.IconPackRepo
+        private set
 
     override fun onCreate() {
         super.onCreate()
         settingsStore = SettingsStore(this)
         appsRepo = AppsRepo(this)
+        iconPacks = dev.javaijafoi.linha.data.IconPackRepo(this)
         dev.javaijafoi.linha.data.NotifStore.init(this)
     }
 

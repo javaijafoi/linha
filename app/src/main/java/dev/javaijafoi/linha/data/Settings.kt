@@ -214,7 +214,8 @@ enum class DrawerGestureAction(val key: String, val label: String) {
 
 enum class IconStyle(val key: String, val label: String) {
     ORIGINAL("original", "Originais"),
-    MONO("mono", "Monocromáticos");
+    MONO("mono", "Monocromáticos"),
+    PACOTE("pacote", "Pacote de ícones");
 
     companion object {
         fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: ORIGINAL
@@ -240,7 +241,7 @@ enum class IconBg(val key: String, val label: String) {
 }
 
 enum class IconFallback(val key: String, val label: String) {
-    LETRA("letra", "Letra inicial"),
+    LETRA("letra", "Desenho parecido ou letra"),
     CINZA("cinza", "Original em cinza");
 
     companion object {
@@ -327,8 +328,13 @@ data class LauncherSettings(
     val iconColor: IconColor = IconColor.BRANCO,
     val iconBg: IconBg = IconBg.NENHUM,
     val iconFallback: IconFallback = IconFallback.LETRA,
-    /** pacote -> ícone escolhido à mão; vale mais que o estilo geral. */
-    val iconOverrides: Map<String, IconOverride> = emptyMap()
+    /** Pacote de ícones instalado usado no estilo PACOTE (nome do pacote do app de ícones). */
+    val iconPack: String = "",
+    /**
+     * pacote -> ícone escolhido à mão; vale mais que o estilo geral.
+     * Valores: "original", "mono", "letra", "g:<desenho>" ou "p:<pacote de ícones>|<drawable>".
+     */
+    val iconOverrides: Map<String, String> = emptyMap()
 ) {
     companion object {
         val DEFAULT_NEWS_SOURCES = setOf("g1", "tecnoblog", "folha")
@@ -408,9 +414,10 @@ class SettingsStore(context: Context) {
             iconOverrides = (prefs.getString("icon_overrides", "") ?: "").split(',')
                 .mapNotNull { pair ->
                     val pkg = pair.substringBefore('=').trim()
-                    val ov = IconOverride.fromKey(pair.substringAfter('=', "").trim())
-                    if (pkg.isEmpty() || ov == null) null else pkg to ov
-                }.toMap()
+                    val ov = pair.substringAfter('=', "").trim()
+                    if (pkg.isEmpty() || ov.isEmpty()) null else pkg to ov
+                }.toMap(),
+            iconPack = prefs.getString("icon_pack", "") ?: ""
         )
     }
 
@@ -432,7 +439,8 @@ class SettingsStore(context: Context) {
                 mutedNotifPackages = cur.mutedNotifPackages,
                 enabledNewsSources = cur.enabledNewsSources,
                 icsFeeds = cur.icsFeeds,
-                iconOverrides = cur.iconOverrides
+                iconOverrides = cur.iconOverrides,
+                iconPack = cur.iconPack
             )
         }
     }
@@ -489,7 +497,8 @@ class SettingsStore(context: Context) {
             .putString("icon_color", s.iconColor.key)
             .putString("icon_bg", s.iconBg.key)
             .putString("icon_fallback", s.iconFallback.key)
-            .putString("icon_overrides", s.iconOverrides.entries.joinToString(",") { "${it.key}=${it.value.key}" })
+            .putString("icon_pack", s.iconPack)
+            .putString("icon_overrides", s.iconOverrides.entries.joinToString(",") { "${it.key}=${it.value}" })
             .apply()
     }
 

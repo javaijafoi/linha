@@ -110,6 +110,8 @@ fun IconPickerDialog(
                     )
                 }
                 Spacer(Modifier.height(10.dp))
+                // Altura fixa: o diálogo não pula ao trocar de aba.
+                Column(Modifier.height(380.dp)) {
                 when (tab) {
                     0 -> BasicChoices(app, settings, pal, current, onPick)
                     1 -> {
@@ -121,7 +123,7 @@ fun IconPickerDialog(
                             columns = GridCells.Fixed(5),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth().height(300.dp)
+                            modifier = Modifier.fillMaxWidth().weight(1f)
                         ) {
                             items(ordered, key = { it.key }) { gl ->
                                 Cell(selected = current == "g:${gl.key}", pal = pal, onClick = { onPick("g:${gl.key}") }) {
@@ -134,6 +136,7 @@ fun IconPickerDialog(
                         val pack = packs.getOrNull(tab - 2)
                         if (pack != null) PackGrid(app, pack, pal, current, query, { query = it }, onPick)
                     }
+                }
                 }
             }
         },
@@ -220,7 +223,7 @@ private fun PackGrid(
         columns = GridCells.Fixed(5),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxWidth().height(300.dp)
+        modifier = Modifier.fillMaxWidth().height(290.dp)
     ) {
         items(list, key = { it }) { name ->
             val value = "p:${pack.packageName}|$name"

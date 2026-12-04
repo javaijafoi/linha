@@ -400,16 +400,92 @@ fun loadNextAlarm(context: Context): AlarmInfo? {
     return try {
         val am = context.getSystemService(AlarmManager::class.java)
         val info = am?.nextAlarmClock ?: return null
-        if (info.triggerTime <= System.currentTimeMillis()) return null
+        val now = System.currentTimeMillis()
+        if (info.triggerTime <= now) return null
         // Só conta alarme de verdade, criado pelo app de relógio. O Calendário da Xiaomi
         // registra um "despertador" técnico à meia-noite (com.miui.action.MIDNIGHT) que
         // aparecia como "Alarme 00:00".
         val creator = info.showIntent?.creatorPackage
         if (creator != null && !isClockPackage(context, creator)) return null
-        AlarmInfo(triggerMs = info.triggerTime, showIntent = info.showIntent)
+        val trigger = if (isXiaomiClock(creator)) {
+            fixXiaomiPreWake(context, info.triggerTime, now)
+        } else {
+            info.triggerTime
+        }
+        AlarmInfo(triggerMs = trigger, showIntent = info.showIntent)
     } catch (_: Throwable) {
         null
     }
+}
+
+private const val ALARM_PREFS = "linha_alarm"
+private const val HOUR_MS = 60 * 60_000L
+
+private fun isXiaomiClock(creator: String?): Boolean {
+    val brand = (android.os.Build.MANUFACTURER + " " + android.os.Build.BRAND).lowercase(Locale.ROOT)
+    val xiaomi = brand.contains("xiaomi") || brand.contains("redmi") || brand.contains("poco")
+    if (!xiaomi) return false
+    return creator == null || creator == "com.android.deskclock" || creator.contains("miui") ||
+        creator.contains("xiaomi")
+}
+
+/**
+ * O relógio da Xiaomi/HyperOS avisa ao Android um horário 1 h ANTES do alarme (para
+ * "acordar" o celular com antecedência). Só na última hora ele troca pelo horário real.
+ * Corrige lendo o texto que o próprio relógio grava nos Ajustes e, se não houver,
+ * lembrando qual aviso antecipado já vimos.
+ */
+private fun fixXiaomiPreWake(context: Context, reported: Long, now: Long): Long {
+    val prefs = context.getSharedPreferences(ALARM_PREFS, Context.MODE_PRIVATE)
+    val formatted = listOf("next_alarm_clock_formatted", "next_alarm_formatted").mapNotNull {
+        try {
+            android.provider.Settings.System.getString(context.contentResolver, it)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+    val result = resolveXiaomiAlarm(
+        reported = reported,
+        now = now,
+        formatted = formatted,
+        lastPreWake = prefs.getLong("pre_wake", 0L),
+        tz = TimeZone.getDefault()
+    )
+    if (result != reported) prefs.edit().putLong("pre_wake", reported).apply()
+    return result
+}
+
+/** Lógica pura (testável) da correção do alarme da Xiaomi. */
+internal fun resolveXiaomiAlarm(
+    reported: Long,
+    now: Long,
+    formatted: List<String>,
+    lastPreWake: Long,
+    tz: TimeZone
+): Long {
+    val shifted = reported + HOUR_MS
+    val cal = Calendar.getInstance(tz)
+    fun minuteOfDay(ms: Long): Int {
+        cal.timeInMillis = ms
+        return cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+    }
+    // 1) O texto do relógio ("7:01", "sex 07:01", "7:01 AM") diz a hora certa.
+    for (text in formatted) {
+        val m = Regex("""(\d{1,2})[:h.](\d{2})\s*([AaPp]\.?\s*[Mm]\.?)?""").find(text) ?: continue
+        var h = m.groupValues[1].toInt()
+        val min = m.groupValues[2].toInt()
+        val ampm = m.groupValues[3].lowercase(Locale.ROOT)
+        if (ampm.startsWith("p") && h < 12) h += 12
+        if (ampm.startsWith("a") && h == 12) h = 0
+        val mod = h * 60 + min
+        if (mod == minuteOfDay(shifted)) return shifted
+        if (mod == minuteOfDay(reported)) return reported
+    }
+    // 2) Já vimos o aviso antecipado 1 h antes deste horário e ele já passou:
+    //    então este é o horário real.
+    if (lastPreWake == reported - HOUR_MS && now >= lastPreWake) return reported
+    // 3) Senão, é o aviso antecipado.
+    return shifted
 }
 
 suspend fun loadWeather(context: Context): Weather? = withContext(Dispatchers.IO) {

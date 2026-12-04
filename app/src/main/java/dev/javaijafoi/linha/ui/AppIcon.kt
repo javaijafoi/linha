@@ -32,6 +32,7 @@ import dev.javaijafoi.linha.data.IconColor
 import dev.javaijafoi.linha.data.IconFallback
 import dev.javaijafoi.linha.data.IconStyle
 import dev.javaijafoi.linha.data.LauncherSettings
+import dev.javaijafoi.linha.data.PackIcon
 
 private val grayFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
 
@@ -124,7 +125,10 @@ fun AppIcon(
         is IconLook.GlyphLook -> TintedBox(s, pal, size, modifier, glyph = true) { inner, tint ->
             Icon(look.glyph.icon, contentDescription = app.label, tint = tint, modifier = Modifier.size(inner))
         }
-        is IconLook.PackLook -> PackImage(look.pack, look.drawable, app.label, size, modifier) {
+        is IconLook.PackLook -> PackImage(look.pack, look.drawable, app.label, size, modifier, tintBox = { content ->
+            // Pacote de uma cor (Arcticons, Lawnicons): ganha a cor e o fundo dos Ajustes, como os outros.
+            TintedBox(s, pal, size, modifier, glyph = true) { inner, tint -> content(inner, tint) }
+        }) {
             // Desenho sumiu do pacote (desinstalado/atualizado): cai no desenho parecido ou letra.
             TintedBox(s, pal, size, modifier, glyph = true) { inner, tint ->
                 val gl = guessGlyph(app.label)
@@ -197,17 +201,21 @@ fun PackImage(
     label: String,
     size: Dp,
     modifier: Modifier = Modifier,
+    tintBox: (@Composable (@Composable (Dp, Color) -> Unit) -> Unit)? = null,
     missing: @Composable () -> Unit = {}
 ) {
     val repo = (LocalContext.current.applicationContext as LinhaApp).iconPacks
-    val state by produceState<Pair<Boolean, ImageBitmap?>>(
+    val state by produceState<Pair<Boolean, PackIcon?>>(
         repo.cached(pack, drawable)?.let { true to it } ?: (false to null), pack, drawable
     ) {
         if (!value.first) value = true to repo.bitmap(pack, drawable)
     }
-    val b = state.second
+    val icon = state.second
     when {
-        b != null -> Image(bitmap = b, contentDescription = label, modifier = modifier.size(size))
+        icon != null && icon.mono && tintBox != null -> tintBox { inner, tint ->
+            Image(bitmap = icon.bitmap, contentDescription = label, colorFilter = ColorFilter.tint(tint), modifier = Modifier.size(inner * 1.12f))
+        }
+        icon != null -> Image(bitmap = icon.bitmap, contentDescription = label, modifier = modifier.size(size))
         state.first -> missing()
         else -> Box(modifier.size(size))
     }

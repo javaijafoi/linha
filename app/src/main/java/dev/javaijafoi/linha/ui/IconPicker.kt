@@ -208,14 +208,16 @@ private fun PackGrid(
     val (all, match) = d
     SearchField(query, pal, onQuery)
     // Sem busca: primeiro o desenho feito para este app, depois os de nome parecido, depois o resto.
-    val list = remember(query, all, match) {
-        val q = normalizeSearchText(query).replace(' ', '_')
-        if (q.isNotEmpty()) {
-            all.filter { it.contains(q) }
-        } else {
-            val words = normalizeSearchText(app.label).split(' ').filter { it.length >= 3 }
-            val similar = all.filter { n -> words.any { n.contains(it) } }
-            (listOfNotNull(match) + similar + all).distinct()
+    val list by produceState(listOfNotNull(match), query, all, match) {
+        value = withContext(Dispatchers.Default) {
+            val q = normalizeSearchText(query).replace(' ', '_')
+            if (q.isNotEmpty()) {
+                all.filter { it.contains(q) }
+            } else {
+                val words = normalizeSearchText(app.label).split(' ').filter { it.length >= 3 }
+                val similar = all.filter { n -> words.any { n.contains(it) } }
+                (listOfNotNull(match) + similar + all).distinct()
+            }
         }
     }
     Text("${all.size} desenhos", color = pal.dim, fontSize = 11.5.sp, modifier = Modifier.padding(bottom = 6.dp))

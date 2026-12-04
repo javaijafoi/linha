@@ -231,7 +231,7 @@ fun SettingsScreen(
                     }
                     val withMono = apps.count { it.mono != null }
                     Text(
-                        text = "$withMono de ${apps.size} apps trazem versão de uma cor; os outros ganham um desenho parecido ou a letra. Para escolher o ícone de um app (desenhos do Linha ou de um pacote), segure o app na gaveta > Trocar ícone.",
+                        text = if (settings.iconStyle == IconStyle.PACOTE) "Cor e fundo valem para pacotes de uma cor (como Arcticons e Lawnicons). App que o pacote não cobre usa a versão de uma cor, um desenho parecido ou a letra. Para escolher o ícone de um app, segure o app na gaveta > Trocar ícone." else "$withMono de ${apps.size} apps trazem versão de uma cor; os outros ganham um desenho parecido ou a letra. Para escolher o ícone de um app (desenhos do Linha ou de um pacote), segure o app na gaveta > Trocar ícone.",
                         color = pal.dim,
                         fontFamily = pal.primaryFont,
                         fontSize = 12.sp,

@@ -17,6 +17,9 @@ import org.xmlpull.v1.XmlPullParserFactory
 
 data class IconPackInfo(val packageName: String, val label: String)
 
+/** Desenho de um pacote. [mono] = desenho de uma cor só (ex.: Arcticons), que o Linha pode pintar. */
+class PackIcon(val bitmap: ImageBitmap, val mono: Boolean)
+
 /**
  * Pacotes de ícones no padrão ADW/Nova (Arcticons, Lawnicons, Delta e milhares de outros).
  * Lê o appfilter.xml do pacote: "ComponentInfo{app/atividade}" -> nome do desenho.
@@ -32,7 +35,7 @@ class IconPackRepo(private val context: Context) {
     )
 
     private val packs = mutableMapOf<String, Pack?>()
-    private val bitmaps = object : LruCache<String, ImageBitmap>(400) {}
+    private val bitmaps = object : LruCache<String, PackIcon>(400) {}
 
     fun installedPacks(): List<IconPackInfo> {
         val actions = listOf(
@@ -125,10 +128,10 @@ class IconPackRepo(private val context: Context) {
 
     fun drawables(packPkg: String): List<String> = pack(packPkg)?.drawables.orEmpty()
 
-    fun cached(packPkg: String, name: String): ImageBitmap? = bitmaps.get("$packPkg|$name")
+    fun cached(packPkg: String, name: String): PackIcon? = bitmaps.get("$packPkg|$name")
 
     /** Carrega o desenho (fora da thread principal). */
-    suspend fun bitmap(packPkg: String, name: String): ImageBitmap? = withContext(Dispatchers.IO) {
+    suspend fun bitmap(packPkg: String, name: String): PackIcon? = withContext(Dispatchers.IO) {
         val key = "$packPkg|$name"
         bitmaps.get(key)?.let { return@withContext it }
         val p = pack(packPkg) ?: return@withContext null
@@ -140,10 +143,27 @@ class IconPackRepo(private val context: Context) {
             val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
             d.setBounds(0, 0, size, size)
             d.draw(Canvas(bmp))
-            bmp.asImageBitmap().also { bitmaps.put(key, it) }
+            PackIcon(bmp.asImageBitmap(), isOneColor(bmp)).also { bitmaps.put(key, it) }
         } catch (_: Throwable) {
             null
         }
+    }
+
+    /** Quase todos os pixels visíveis sem cor (cinza/branco)? */
+    private fun isOneColor(bmp: Bitmap): Boolean {
+        val px = IntArray(bmp.width * bmp.height)
+        bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+        var opaque = 0
+        var colored = 0
+        for (c in px) {
+            if ((c ushr 24) < 60) continue
+            opaque++
+            val r = (c shr 16) and 0xFF
+            val g = (c shr 8) and 0xFF
+            val b = c and 0xFF
+            if (maxOf(r, g, b) - minOf(r, g, b) > 40) colored++
+        }
+        return opaque > 0 && colored * 100 < opaque * 3
     }
 
     fun forget(packPkg: String) {

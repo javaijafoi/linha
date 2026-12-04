@@ -526,7 +526,13 @@ class MainActivity : ComponentActivity() {
                         },
                         onOpenNotifSettings = { openNotificationListenerSettings() },
                         onOpenAppDetails = { appsRepo.openAppInfo(packageName) },
-                        onOpenHomeSettings = { openDefaultHomeSettings() },
+                        onOpenHomeSettings = {
+                            // Último passo: ao virar a tela inicial, o Android abre um Linha novo como
+                            // home; sem isto ele recomeçava o assistente no passo 1.
+                            settingsStore.update { it.copy(wizardDone = true) }
+                            screen = Screen.HOME
+                            openDefaultHomeSettings()
+                        },
                         onOpenOutlook = { openOutlookApp() },
                         onAddIcsFeed = { name, url -> addIcsFeed(name, url) },
                         onRemoveIcsFeed = { id -> removeIcsFeed(id) },

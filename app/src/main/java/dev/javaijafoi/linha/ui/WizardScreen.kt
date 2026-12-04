@@ -52,6 +52,7 @@ import dev.javaijafoi.linha.data.CalEvent
 import dev.javaijafoi.linha.data.CalendarAccount
 import dev.javaijafoi.linha.data.LauncherSettings
 import dev.javaijafoi.linha.data.normalizeSearchText
+import dev.javaijafoi.linha.data.restrictedSettingsHint
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -64,9 +65,13 @@ fun WizardScreen(
     hasCalendarPerm: Boolean,
     hasLocationPerm: Boolean,
     hasNotifAccess: Boolean,
+    hasContactsPerm: Boolean,
+    isDefaultHome: Boolean,
     onUpdateSettings: ((LauncherSettings) -> LauncherSettings) -> Unit,
     onRequestCalendarPerm: () -> Unit,
     onRequestLocationPerm: () -> Unit,
+    onRequestContactsPerm: () -> Unit,
+    onLeaveDefaultHome: () -> Unit,
     onOpenNotifSettings: () -> Unit,
     onOpenAppDetails: () -> Unit,
     onOpenHomeSettings: () -> Unit,
@@ -76,6 +81,7 @@ fun WizardScreen(
     onFinish: () -> Unit
 ) {
     val pal = paletteFor(settings)
+    val restrictedHint = remember { restrictedSettingsHint() }
     var step by remember { mutableIntStateOf(0) }
     var favQuery by remember { mutableStateOf("") }
 
@@ -143,7 +149,7 @@ fun WizardScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "Escolha a cor do destaque “agora” e o fundo da home. Você pode ajustar tudo depois.",
+                            text = "Escolha a cor do destaque “agora” e o fundo da home. Ícones (originais, de uma cor, desenhos do Linha ou pacotes de ícones) ficam em Ajustes > Personalização. Dá para mudar tudo depois.",
                             color = pal.muted,
                             fontFamily = pal.primaryFont,
                             fontSize = 14.sp
@@ -250,7 +256,7 @@ fun WizardScreen(
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "Eles ficam na aba Favoritos da gaveta (${settings.favoritePackages.size} selecionados).",
+                            text = "Eles ficam na aba Favoritos da gaveta (${settings.favoritePackages.size} selecionados). Depois, segure qualquer app na gaveta para fixar no rodapé ou trocar o ícone.",
                             color = pal.muted,
                             fontSize = 13.5.sp
                         )
@@ -423,7 +429,7 @@ fun WizardScreen(
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         item {
                             Text(
-                                text = "Notificações e Clima",
+                                text = "Notificações, pessoas e clima",
                                 color = pal.ink,
                                 fontFamily = pal.primaryFont,
                                 fontSize = 24.sp,
@@ -431,7 +437,7 @@ fun WizardScreen(
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = "Para mostrar mensagens acima do “agora” e o clima local.",
+                                text = "Tudo é lido só no aparelho. Cada permissão é opcional: sem ela, aquela parte some da home.",
                                 color = pal.muted,
                                 fontSize = 14.sp
                             )
@@ -464,10 +470,10 @@ fun WizardScreen(
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = pal.accent, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(8.dp))
-                                            Text("Dica para Poco / HyperOS", color = pal.accent, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                            Text("Se o Android bloquear", color = pal.accent, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                                         }
                                         Text(
-                                            text = "No HyperOS/Poco: 1) toque em “Ativar notificações” acima e tente ligar o Linha uma vez para disparar o aviso; 2) toque em “Abrir Info do App”, role até o fim da tela (ou menu ⋮) e toque em “Permitir configurações restritas”; 3) volte e ligue a chave.",
+                                            text = restrictedHint,
                                             color = pal.ink,
                                             fontSize = 12.5.sp,
                                             lineHeight = 18.sp
@@ -487,6 +493,20 @@ fun WizardScreen(
                         }
                         item {
                             WizardActionCard(
+                                title = if (hasContactsPerm) "Contatos ativos" else "Pessoas",
+                                subtitle = if (hasContactsPerm) {
+                                    "Pessoas aparecem na busca da gaveta (com Ligar e WhatsApp) e podem ir para o rodapé da home."
+                                } else {
+                                    "Opcional: achar pessoas na busca da gaveta e fixar quem você mais fala no rodapé da home."
+                                },
+                                buttonLabel = if (hasContactsPerm) "Permitida" else "Permitir contatos",
+                                pal = pal,
+                                active = hasContactsPerm,
+                                onClick = onRequestContactsPerm
+                            )
+                        }
+                        item {
+                            WizardActionCard(
                                 title = if (hasLocationPerm) "Localização aproximada ativa" else "Clima na sua região",
                                 subtitle = if (hasLocationPerm) {
                                     "Clima atualizado via Open-Meteo usando localização aproximada."
@@ -503,40 +523,60 @@ fun WizardScreen(
                 }
 
                 4 -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Text(
-                            text = "Tudo pronto!",
-                            color = pal.ink,
-                            fontFamily = pal.primaryFont,
-                            fontSize = 26.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "Dicas rápidas de uso no dia a dia:",
-                            color = pal.muted,
-                            fontSize = 14.sp
-                        )
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(pal.cardBg)
-                                .border(1.dp, pal.line, RoundedCornerShape(14.dp))
-                                .padding(14.dp)
-                        ) {
-                            Text("• Deslize para cima: abre a gaveta com suas abas", color = pal.ink, fontSize = 13.5.sp)
-                            Text("• Deslize para a direita: abre Discover ou Notícias", color = pal.ink, fontSize = 13.5.sp)
-                            Text("• Segure na tela inicial: abre os Ajustes completos", color = pal.ink, fontSize = 13.5.sp)
-                            Text("• Toque numa notificação: expande para responder ou silenciar", color = pal.ink, fontSize = 13.5.sp)
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        item {
+                            Text(
+                                text = "Tudo pronto!",
+                                color = pal.ink,
+                                fontFamily = pal.primaryFont,
+                                fontSize = 26.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "Como usar no dia a dia:",
+                                color = pal.muted,
+                                fontSize = 14.sp
+                            )
                         }
-                        WizardActionCard(
-                            title = "Usar como launcher padrão",
-                            subtitle = "Faz o botão Início / gesto de início abrir o Linha automaticamente.",
-                            buttonLabel = "Escolher app de início",
-                            pal = pal,
-                            onClick = onOpenHomeSettings
-                        )
+                        item {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(9.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(pal.cardBg)
+                                    .border(1.dp, pal.line, RoundedCornerShape(14.dp))
+                                    .padding(14.dp)
+                            ) {
+                                WIZARD_TIPS.forEach { tip ->
+                                    Text("• $tip", color = pal.ink, fontSize = 13.5.sp, lineHeight = 19.sp)
+                                }
+                            }
+                        }
+                        item {
+                            WizardActionCard(
+                                title = if (isDefaultHome) "O Linha é a sua tela inicial" else "Usar como tela inicial",
+                                subtitle = if (isDefaultHome) {
+                                    "O botão/gesto de início já abre o Linha."
+                                } else {
+                                    "Faz o botão ou gesto de início abrir o Linha. Toque e escolha Linha na janela do Android."
+                                },
+                                buttonLabel = if (isDefaultHome) "Ativo" else "Usar o Linha como início",
+                                pal = pal,
+                                active = isDefaultHome,
+                                onClick = onOpenHomeSettings
+                            )
+                        }
+                        item {
+                            WizardActionCard(
+                                title = "Quer voltar ao launcher de antes?",
+                                subtitle = "A qualquer hora: Ajustes do Linha (segure na home) > Permissões e sistema > Voltar ao launcher anterior. Ou nas Configurações do Android > Apps > Apps padrão > App de início.",
+                                buttonLabel = "Escolher outro app de início",
+                                pal = pal,
+                                onClick = onLeaveDefaultHome
+                            )
+                        }
                     }
                 }
             }
@@ -619,3 +659,15 @@ private fun WizardActionCard(
         }
     }
 }
+
+/** Dicas do último passo do assistente (também testadas para não sumirem as novidades). */
+internal val WIZARD_TIPS = listOf(
+    "A home é uma linha do tempo: notificações acima do “agora”, depois compromissos, clima e o próximo alarme.",
+    "Deslize para cima: abre a gaveta com as abas Favoritos, Mais abertos, Novos e Todos (com busca de apps e pessoas).",
+    "Arraste da direita para a esquerda: abre o Google (Discover). Da esquerda para a direita: Notícias.",
+    "Toque numa notificação para responder ou abrir; deslize para apagar.",
+    "Segure um app na gaveta: fixar no rodapé, favoritar ou Trocar ícone (galeria de desenhos com busca).",
+    "Segure na home: Ajustes com tudo (cores, rodapé, gestos, agendas, ícones).",
+    "Pacotes de ícones (como Arcticons) são opcionais: instale da loja e escolha em Ajustes > Personalização.",
+    "O Linha se atualiza sozinho: quando sair versão nova, aparece um aviso. Na 1ª vez o Android pede para permitir instalar apps do Linha."
+)

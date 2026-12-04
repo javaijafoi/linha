@@ -539,6 +539,19 @@ suspend fun loadCachedWeather(context: Context): Weather? = withContext(Dispatch
     }
 }
 
+/** Abaixo disso não tem aviso de chuva nem guarda-chuva (Peter: 0% com guarda-chuva era bobeira). */
+internal const val RAIN_ALERT_MIN_PROB = 40
+
+/**
+ * Chuva "valendo"? Quando o Open-Meteo dá a probabilidade, ela manda: o código do tempo
+ * às vezes diz garoa/pancada com 0% de chance, e isso não deve virar guarda-chuva.
+ * Só sem probabilidade é que o código do tempo decide.
+ */
+internal fun isRainLikely(prob: Int?, code: Int, threshold: Int = RAIN_ALERT_MIN_PROB): Boolean {
+    if (prob != null) return prob >= threshold
+    return code in 51..67 || code in 80..99
+}
+
 private fun parseWeather(body: String, cityLabel: String, fetchedMs: Long): Weather? {
     return try {
         val json = JSONObject(body)
@@ -556,7 +569,8 @@ private fun parseWeather(body: String, cityLabel: String, fetchedMs: Long): Weat
             for (i in 0 until dTime.length()) {
                 if (dMax.isNull(i) || dMin.isNull(i)) continue
                 val code = dCode?.optInt(i, 0) ?: 0
-                val prob = dRain?.optInt(i, 0) ?: 0
+                val probOrNull = if (dRain == null || dRain.isNull(i)) null else dRain.optInt(i, 0)
+                val prob = probOrNull ?: 0
                 add(
                     DayWeather(
                         dayKey = dTime.getString(i).take(10),
@@ -564,7 +578,7 @@ private fun parseWeather(body: String, cityLabel: String, fetchedMs: Long): Weat
                         maxC = dMax.getDouble(i).roundToInt(),
                         desc = wmoDescription(code),
                         rainProb = prob,
-                        isRain = prob >= 50 || code in 51..67 || code in 80..99
+                        isRain = isRainLikely(probOrNull, code, threshold = 50)
                     )
                 )
             }
@@ -585,9 +599,10 @@ private fun parseWeather(body: String, cityLabel: String, fetchedMs: Long): Weat
         for (i in 0 until times.length()) {
             val epochMs = isoFmt.parse(times.getString(i))?.time ?: continue
             val t = temps.getDouble(i).roundToInt()
-            val p = probs.optInt(i, 0)
+            val pOrNull = if (probs.isNull(i)) null else probs.optInt(i, 0)
+            val p = pOrNull ?: 0
             val code = codes.optInt(i, 0)
-            val isRain = p >= 45 || code in 51..67 || code in 80..99
+            val isRain = isRainLikely(pOrNull, code, threshold = RAIN_ALERT_MIN_PROB)
             val hourStr = times.getString(i).substring(11, 13).toIntOrNull()?.let { "${it}h" } ?: ""
             allHours += Hour(epochMs, hourStr, t, p, isRain)
         }

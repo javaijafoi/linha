@@ -113,6 +113,16 @@ class MainActivity : ComponentActivity() {
         permTick = System.currentTimeMillis()
     }
 
+    /** Pedido do papel "tela inicial" (janela padrão do Android). Se o sistema recusar, abre a tela de app de início. */
+    private val homeRoleLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        permTick = System.currentTimeMillis()
+        if (!dev.javaijafoi.linha.data.isDefaultLauncher(this)) {
+            dev.javaijafoi.linha.data.openHomeChooserSettings(this)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -160,6 +170,7 @@ class MainActivity : ComponentActivity() {
             val hasCalPerm = remember(resumeTick, permTick) { hasCalendarPermission(this) }
             val hasLocPerm = remember(resumeTick, permTick) { hasLocationPermission(this) }
             val hasContactsPerm = remember(resumeTick, permTick) { hasContactsPermission(this) }
+            val isDefaultHome = remember(resumeTick, permTick) { dev.javaijafoi.linha.data.isDefaultLauncher(this) }
 
             fun refreshEventsAndCalendars() {
                 scope.launch {
@@ -500,7 +511,13 @@ class MainActivity : ComponentActivity() {
                         hasCalendarPerm = hasCalPerm,
                         hasLocationPerm = hasLocPerm,
                         hasNotifAccess = hasNotifAccess,
+                        hasContactsPerm = hasContactsPerm,
+                        isDefaultHome = isDefaultHome,
                         onUpdateSettings = { fn -> settingsStore.update(fn) },
+                        onRequestContactsPerm = {
+                            permLauncher.launch(arrayOf(Manifest.permission.READ_CONTACTS))
+                        },
+                        onLeaveDefaultHome = { dev.javaijafoi.linha.data.openHomeChooserSettings(this@MainActivity) },
                         onRequestCalendarPerm = {
                             permLauncher.launch(arrayOf(Manifest.permission.READ_CALENDAR))
                         },
@@ -667,6 +684,7 @@ class MainActivity : ComponentActivity() {
                         hasLocationPerm = hasLocPerm,
                         hasContactsPerm = hasContactsPerm,
                         contacts = contacts,
+                        isDefaultHome = isDefaultHome,
                         actions = SettingsActions(
                             onUpdate = { fn -> settingsStore.update(fn) },
                             onResetVisual = { settingsStore.resetVisualDefaults() },
@@ -683,6 +701,7 @@ class MainActivity : ComponentActivity() {
                                 permLauncher.launch(arrayOf(Manifest.permission.READ_CONTACTS))
                             },
                             onOpenHomeSettings = { openDefaultHomeSettings() },
+                            onLeaveDefaultHome = { dev.javaijafoi.linha.data.openHomeChooserSettings(this@MainActivity) },
                             onOpenOutlook = { openOutlookApp() },
                             onAddIcsFeed = { name, url -> addIcsFeed(name, url) },
                             onRemoveIcsFeed = { id -> removeIcsFeed(id) },
@@ -741,11 +760,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Tornar o Linha a tela inicial. No Android 10+ usa a janela padrão do sistema
+     * ("Definir Linha como app de início padrão?"), que funciona igual em Motorola, Samsung,
+     * Pixel e Xiaomi. Se ela não abrir (ou já foi negada 2x), vai para a tela de app de início.
+     */
     private fun openDefaultHomeSettings() {
-        try {
-            startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
-        } catch (_: Throwable) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            try {
+                val rm = getSystemService(android.app.role.RoleManager::class.java)
+                if (rm != null && rm.isRoleAvailable(android.app.role.RoleManager.ROLE_HOME) &&
+                    !rm.isRoleHeld(android.app.role.RoleManager.ROLE_HOME)
+                ) {
+                    homeRoleLauncher.launch(rm.createRequestRoleIntent(android.app.role.RoleManager.ROLE_HOME))
+                    return
+                }
+            } catch (_: Throwable) {
+            }
         }
+        dev.javaijafoi.linha.data.openHomeChooserSettings(this)
     }
 
     /** Fixa/tira um item do rodapé (máx. 5; avisa quando está cheio). */

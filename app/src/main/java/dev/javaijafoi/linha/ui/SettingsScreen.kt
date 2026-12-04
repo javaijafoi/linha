@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,6 +81,7 @@ data class SettingsActions(
     val onRequestLocationPerm: () -> Unit,
     val onRequestContactsPerm: () -> Unit,
     val onOpenHomeSettings: () -> Unit,
+    val onLeaveDefaultHome: () -> Unit = {},
     val onOpenOutlook: () -> Unit,
     val onAddIcsFeed: (String, String) -> Unit,
     val onRemoveIcsFeed: (Long) -> Unit,
@@ -100,6 +102,7 @@ fun SettingsScreen(
     hasContactsPerm: Boolean,
     actions: SettingsActions,
     contacts: List<dev.javaijafoi.linha.data.ContactEntry> = emptyList(),
+    isDefaultHome: Boolean = false,
     updateState: dev.javaijafoi.linha.data.UpdateState = dev.javaijafoi.linha.data.UpdateState.Idle
 ) {
     val pal = paletteFor(settings)
@@ -482,10 +485,12 @@ fun SettingsScreen(
             }
 
             item {
-                SettingGroup("Permissões e HyperOS", cardUi, lineUi, pal) {
+                SettingGroup("Permissões e sistema", cardUi, lineUi, pal) {
+                    val family = remember { dev.javaijafoi.linha.data.deviceFamily() }
+                    val isXiaomi = family == dev.javaijafoi.linha.data.DeviceFamily.XIAOMI
                     PermissionRow(
                         title = "Acesso às notificações",
-                        subtitle = if (hasNotifAccess) "Ativo" else "Tente ativar 1x; depois libere no rodapé de Info do App",
+                        subtitle = if (hasNotifAccess) "Ativo" else if (isXiaomi) "Tente ativar 1x; depois libere no rodapé de Info do App" else "Se aparecer “Configuração restrita”, libere em Info do App > ⋮",
                         button = if (hasNotifAccess) "Ativo" else "Ativar",
                         pal = pal,
                         active = hasNotifAccess,
@@ -493,8 +498,8 @@ fun SettingsScreen(
                     )
                     if (!hasNotifAccess) {
                         PermissionRow(
-                            title = "Configurações restritas (Poco/HyperOS)",
-                            subtitle = "Role até o fim da tela de Info do App (ou menu ⋮) > Permitir configurações restritas",
+                            title = "Configurações restritas",
+                            subtitle = if (isXiaomi) "Role até o fim da tela de Info do App (ou menu ⋮) > Permitir configurações restritas" else "Info do App > menu ⋮ (canto de cima) > Permitir configurações restritas",
                             button = "Info do App",
                             pal = pal,
                             active = false,
@@ -511,7 +516,7 @@ fun SettingsScreen(
                     )
                     PermissionRow(
                         title = "Contatos (busca na gaveta)",
-                        subtitle = if (hasContactsPerm) "Ativa" else "Opcional — pesquisa pessoas junto com os apps",
+                        subtitle = if (hasContactsPerm) "Ativa" else "Opcional: pessoas na busca e no rodapé da home",
                         button = if (hasContactsPerm) "Ativa" else "Permitir",
                         pal = pal,
                         active = hasContactsPerm,
@@ -519,16 +524,24 @@ fun SettingsScreen(
                     )
                     PermissionRow(
                         title = "Launcher padrão",
-                        subtitle = "Define o Linha como tela inicial do sistema",
-                        button = "Escolher",
+                        subtitle = if (isDefaultHome) "O Linha é a sua tela inicial" else "Define o Linha como tela inicial do sistema",
+                        button = if (isDefaultHome) "Ativo" else "Usar o Linha",
+                        pal = pal,
+                        active = isDefaultHome,
+                        onClick = actions.onOpenHomeSettings
+                    )
+                    PermissionRow(
+                        title = "Voltar ao launcher anterior",
+                        subtitle = "Abre a tela do sistema para escolher outro app de início (o Linha continua instalado e dá para voltar quando quiser)",
+                        button = "Trocar",
                         pal = pal,
                         active = false,
-                        onClick = actions.onOpenHomeSettings
+                        onClick = actions.onLeaveDefaultHome
                     )
                     val navCtx = androidx.compose.ui.platform.LocalContext.current
                     PermissionRow(
                         title = "Botões ou risquinho embaixo",
-                        subtitle = "Quem decide é o HyperOS. Abre a tela de navegação do sistema (Tela cheia / Gestos)",
+                        subtitle = if (isXiaomi) "Quem decide é o HyperOS. Abre a tela de navegação do sistema (Tela cheia / Gestos)" else "Quem decide é o sistema. Abre a tela de navegação (gestos ou 3 botões)",
                         button = "Abrir",
                         pal = pal,
                         active = false,

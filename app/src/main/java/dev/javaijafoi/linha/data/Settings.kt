@@ -345,7 +345,9 @@ data class LauncherSettings(
     val weekendForce: WeekendForce = WeekendForce.NONE,
     val weekendForceUntil: Long = 0L,
     /** Telefone e Câmera continuam à mão no modo fim de semana. */
-    val weekendKeepEssentials: Boolean = true
+    val weekendKeepEssentials: Boolean = true,
+    /** Rodapé no modo fim de semana: igual à home ou só os ícones pequenos no canto. */
+    val weekendFooter: WeekendFooter = WeekendFooter.CANTO
 ) {
     companion object {
         val DEFAULT_NEWS_SOURCES = setOf("g1", "tecnoblog", "folha")
@@ -435,7 +437,8 @@ class SettingsStore(context: Context) {
                 .mapNotNull { it.toIntOrNull() }.filter { it in 1..7 }.toSet(),
             weekendForce = WeekendForce.entries.getOrElse(prefs.getInt("weekend_force", 0)) { WeekendForce.NONE },
             weekendForceUntil = prefs.getLong("weekend_force_until", 0L),
-            weekendKeepEssentials = prefs.getBoolean("weekend_keep_essentials", true)
+            weekendKeepEssentials = prefs.getBoolean("weekend_keep_essentials", true),
+            weekendFooter = WeekendFooter.fromKey(prefs.getString("weekend_footer", null))
         )
     }
 
@@ -535,6 +538,7 @@ class SettingsStore(context: Context) {
             .putInt("weekend_force", s.weekendForce.ordinal)
             .putLong("weekend_force_until", s.weekendForceUntil)
             .putBoolean("weekend_keep_essentials", s.weekendKeepEssentials)
+            .putString("weekend_footer", s.weekendFooter.key)
             .apply()
     }
 

@@ -1117,8 +1117,11 @@ private fun WeekendSettings(
         }
     }
 
+    OptionRow("Rodapé no modo", dev.javaijafoi.linha.data.WeekendFooter.entries, settings.weekendFooter, pal, label = { it.label }) { v ->
+        onUpdate { it.copy(weekendFooter = v) }
+    }
     Text(
-        text = "O rodapé, a busca e a gaveta continuam iguais; só a agenda, o clima e as notificações saem da home. Para sair antes da hora, segure o relógio. As notificações somem só do Linha: o Android continua avisando como sempre (para silenciar tudo, use o Não perturbe do sistema). Os jogos funcionam sem internet e não guardam placar.",
+        text = "Só a agenda, o clima e as notificações saem da home. Em \"Só ícones no canto\", a barra de busca some e os ícones do rodapé ficam pequenos no canto; deslizar para cima abre a gaveta. Para sair antes da hora, segure o relógio. As notificações somem só do Linha: o Android continua avisando como sempre (para silenciar tudo, use o Não perturbe do sistema). Os jogos funcionam sem internet e não guardam placar.",
         color = pal.dim,
         fontSize = 12.sp
     )

@@ -1058,6 +1058,71 @@ fun HomeScreen(
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) { weekend() }
         }
 
+        if (weekend != null && settings.weekendFooter == dev.javaijafoi.linha.data.WeekendFooter.CANTO) {
+            // Modo fim de semana, rodapé mínimo: só os ícones pequenininhos no canto e uma alça;
+            // deslizar para cima (ou tocar na alça) abre a gaveta.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pointerInput(settings.homeSwipeUp, blockGestures) {
+                        if (blockGestures) return@pointerInput
+                        var dy = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = { dy = 0f },
+                            onVerticalDrag = { _, dragAmount -> dy += dragAmount },
+                            onDragEnd = {
+                                if (dy < -40f) actions.onHomeGesture(settings.homeSwipeUp)
+                            }
+                        )
+                    }
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (data.dock.isNotEmpty()) {
+                        Row(
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                        ) {
+                            data.dock.take(5).forEach { item ->
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            when (item) {
+                                                is DockEntry.App -> actions.onLaunchApp(item.app)
+                                                is DockEntry.Person -> actions.onOpenContact(item.contact)
+                                            }
+                                        }
+                                ) {
+                                    when (item) {
+                                        is DockEntry.Person -> ContactAvatar(item.contact, pal, 20.dp)
+                                        is DockEntry.App -> AppIcon(item.app, pal, 20.dp, CircleShape)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(24.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { actions.onOpenDrawer() }
+                    ) {
+                        Box(
+                            Modifier
+                                .width(34.dp)
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(pal.line)
+                        )
+                    }
+                }
+            }
+        } else {
         // Optional footer favorites (default is NENHUM)
         if (settings.favMode != FavMode.NENHUM && data.dock.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))
@@ -1175,6 +1240,7 @@ fun HomeScreen(
                         .padding(vertical = 8.dp)
                 )
             }
+        }
         }
     }
 }

@@ -22,6 +22,16 @@ enum class WeekendSchedule(val key: String, val label: String) {
     }
 }
 
+/** Rodapé da home durante o modo fim de semana. */
+enum class WeekendFooter(val key: String, val label: String) {
+    HOME("home", "Igual à home"),
+    CANTO("canto", "Só ícones no canto");
+
+    companion object {
+        fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: CANTO
+    }
+}
+
 /** Ligado/desligado à mão por cima do agendamento. */
 enum class WeekendForce { NONE, ON, OFF }
 

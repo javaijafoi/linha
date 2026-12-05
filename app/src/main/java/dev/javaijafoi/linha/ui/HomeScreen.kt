@@ -161,7 +161,11 @@ data class HomeActions(
 fun HomeScreen(
     settings: LauncherSettings,
     data: HomeData,
-    actions: HomeActions
+    actions: HomeActions,
+    /** Modo fim de semana: ocupa o lugar do topo e da linha do tempo; rodapé e busca continuam. */
+    weekend: (@Composable () -> Unit)? = null,
+    /** Um jogo do modo fim de semana está aberto: os deslizes da home não disparam. */
+    blockGestures: Boolean = false
 ) {
     val pal = paletteFor(settings)
     val context = LocalContext.current
@@ -305,17 +309,20 @@ fun HomeScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(pal.backgroundBrush)
-            .pointerInput(settings.homeDoubleTap) {
+            .pointerInput(settings.homeDoubleTap, weekend != null, blockGestures) {
+                if (blockGestures) return@pointerInput
                 detectTapGestures(
                     onDoubleTap = {
                         actions.onHomeGesture(settings.homeDoubleTap)
                     },
-                    onLongPress = {
+                    // No modo fim de semana segurar é do relógio (voltar à semana).
+                    onLongPress = if (weekend != null) null else { _ ->
                         actions.onOpenSettings()
                     }
                 )
             }
-            .pointerInput(Unit) {
+            .pointerInput(blockGestures) {
+                if (blockGestures) return@pointerInput
                 val threshold = 110f
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
@@ -352,6 +359,7 @@ fun HomeScreen(
             .navigationBarsPadding()
             .padding(horizontal = 20.dp, vertical = 14.dp)
     ) {
+        if (weekend == null) {
         // Header (Clock + Date/Weather + discreet Settings trigger)
         Box(
             modifier = Modifier.pointerInput(settings.homeSwipeDown) {
@@ -1025,6 +1033,9 @@ fun HomeScreen(
                     }
                 }
             }
+        }
+        } else {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) { weekend() }
         }
 
         // Optional footer favorites (default is NENHUM)

@@ -33,6 +33,8 @@ class WeekendSound(context: Context) {
     private val pops: List<Int>
     private val thud: Int
     private val tumble: Int
+    private val sandIds: List<Int>
+    private val plip: Int
 
     init {
         val dir = File(context.cacheDir, "fds-sons").apply { mkdirs() }
@@ -45,6 +47,8 @@ class WeekendSound(context: Context) {
         pops = (0..2).map { i -> load("plec$i", { pop(1800.0 + i * 500.0, i) }) }
         thud = load("toc", { knock(170.0, 0.12) })
         tumble = load("tombo", { knock(110.0, 0.35) })
+        sandIds = (0..2).map { i -> load("areia$i", { sandNoise(i) }) }
+        plip = load("plip", { bell(330.0).copyOf((RATE * 0.5).toInt()) })
     }
 
     fun note(index: Int, volume: Float = 0.6f) {
@@ -57,6 +61,15 @@ class WeekendSound(context: Context) {
 
     fun knock() = pool.play(thud, 0.8f, 0.8f, 1, 0, 0.9f + Random.nextFloat() * 0.2f)
     fun tumble() = pool.play(tumble, 0.8f, 0.8f, 1, 0, 1f)
+
+    /** Chiado curto de areia; [volume] acompanha a velocidade do dedo. */
+    fun sand(volume: Float) {
+        val v = volume.coerceIn(0.05f, 0.5f)
+        pool.play(sandIds.random(), v, v, 0, 0, 0.85f + Random.nextFloat() * 0.3f)
+    }
+
+    /** Toque numa pedra do lago. */
+    fun plip() = pool.play(plip, 0.6f, 0.6f, 1, 0, 0.95f + Random.nextFloat() * 0.1f)
 
     fun release() = pool.release()
 
@@ -91,6 +104,21 @@ class WeekendSound(context: Context) {
                 val t = i.toDouble() / RATE
                 val env = exp(-t * (14 / len))
                 (env * sin(2 * PI * hz * t * (1 - t * 0.8))).toFloat() * 0.7f
+            }
+        }
+
+        fun sandNoise(seed: Int): FloatArray {
+            val rnd = Random(100 + seed)
+            val n = (RATE * 0.22).toInt()
+            var low = 0.0
+            var band = 0.0
+            return FloatArray(n) { i ->
+                val t = i.toDouble() / RATE
+                val noise = rnd.nextDouble(-1.0, 1.0)
+                low += (noise - low) * 0.5
+                band += (low - band) * 0.08
+                val env = sin(PI * t / 0.22)
+                (env * (low - band) * 0.9).toFloat()
             }
         }
 

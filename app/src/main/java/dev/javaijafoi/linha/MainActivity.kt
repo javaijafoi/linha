@@ -159,6 +159,7 @@ class MainActivity : ComponentActivity() {
             var newsUpdatedMs by remember { mutableStateOf<Long?>(null) }
             var resumeTick by remember { mutableLongStateOf(0L) }
             var lastMuted by remember { mutableStateOf<Pair<String, String>?>(null) }
+            var weekendGameOpen by remember { mutableStateOf(false) }
             val updateState by dev.javaijafoi.linha.data.UpdateManager.state.collectAsState()
             LaunchedEffect(resumeTick) { dev.javaijafoi.linha.data.UpdateManager.check() }
             // Botão Início volta sempre para a home (menos durante o assistente).
@@ -543,19 +544,8 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                Screen.HOME -> if (dev.javaijafoi.linha.data.Weekend.isActive(nowMs, settings)) {
-                    dev.javaijafoi.linha.ui.WeekendScreen(
-                        settings = settings,
-                        untilMs = dev.javaijafoi.linha.data.Weekend.activeUntil(nowMs, settings),
-                        onExit = {
-                            val t = System.currentTimeMillis()
-                            settingsStore.update { dev.javaijafoi.linha.data.Weekend.setManual(false, t, it) }
-                            nowMs = t
-                        },
-                        onOpenPhone = { openDialer("") },
-                        onOpenCamera = { openCameraApp() }
-                    )
-                } else {
+                Screen.HOME -> {
+                    val weekendOn = dev.javaijafoi.linha.data.Weekend.isActive(nowMs, settings)
                     HomeScreen(
                         settings = settings,
                         data = HomeData(
@@ -629,7 +619,23 @@ class MainActivity : ComponentActivity() {
                                     loadedDays = (diff + 10).coerceAtMost(90)
                                 }
                             }
-                        )
+                        ),
+                        weekend = if (!weekendOn) null else {
+                            {
+                                dev.javaijafoi.linha.ui.WeekendContent(
+                                    settings = settings,
+                                    untilMs = dev.javaijafoi.linha.data.Weekend.activeUntil(nowMs, settings),
+                                    onExit = {
+                                        val t = System.currentTimeMillis()
+                                        settingsStore.update { dev.javaijafoi.linha.data.Weekend.setManual(false, t, it) }
+                                        nowMs = t
+                                    },
+                                    onOpenSettings = { screen = Screen.SETTINGS },
+                                    onGameOpenChanged = { weekendGameOpen = it }
+                                )
+                            }
+                        },
+                        blockGestures = weekendOn && weekendGameOpen
                     )
                 }
 

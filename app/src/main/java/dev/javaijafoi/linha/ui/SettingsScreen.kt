@@ -1035,7 +1035,7 @@ private fun WeekendSettings(
     val subtitle = when {
         active -> weekendUntilText(nowMs, until).replaceFirst("de boa", "ligado")
         next != null -> "próxima vez: " + java.text.SimpleDateFormat("EEEE, HH:mm", java.util.Locale("pt", "BR")).format(java.util.Date(next.startMs))
-        else -> "relógio e 4 jogos no lugar da agenda e das notificações"
+        else -> "relógio e 4 jogos no lugar da agenda; rodapé e gaveta continuam"
     }
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1117,11 +1117,8 @@ private fun WeekendSettings(
         }
     }
 
-    OptionRow("Telefone e Câmera à mão", listOf(true, false), settings.weekendKeepEssentials, pal, label = { if (it) "Sim" else "Não" }) { v ->
-        onUpdate { it.copy(weekendKeepEssentials = v) }
-    }
     Text(
-        text = "Para sair antes da hora, segure o relógio. A agenda e as notificações somem só do Linha: o Android continua avisando como sempre (para silenciar tudo, use o Não perturbe do sistema). Os jogos funcionam sem internet e não guardam placar.",
+        text = "O rodapé, a busca e a gaveta continuam iguais; só a agenda, o clima e as notificações saem da home. Para sair antes da hora, segure o relógio. As notificações somem só do Linha: o Android continua avisando como sempre (para silenciar tudo, use o Não perturbe do sistema). Os jogos funcionam sem internet e não guardam placar.",
         color = pal.dim,
         fontSize = 12.sp
     )

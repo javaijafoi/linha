@@ -334,7 +334,17 @@ data class LauncherSettings(
      * pacote -> ícone escolhido à mão; vale mais que o estilo geral.
      * Valores: "original", "mono", "letra", "g:<desenho>" ou "p:<pacote de ícones>|<drawable>".
      */
-    val iconOverrides: Map<String, String> = emptyMap()
+    val iconOverrides: Map<String, String> = emptyMap(),
+    /** Modo fim de semana: relógio + 4 jogos no lugar da agenda e das notificações. */
+    val weekendSchedule: WeekendSchedule = WeekendSchedule.MANUAL,
+    val weekendStartMin: Int = 18 * 60,
+    val weekendEndMin: Int = 22 * 60,
+    /** Dias (Calendar.DAY_OF_WEEK) em que o modo começa, no agendamento "Do meu jeito". */
+    val weekendDays: Set<Int> = setOf(java.util.Calendar.FRIDAY, java.util.Calendar.SATURDAY),
+    val weekendForce: WeekendForce = WeekendForce.NONE,
+    val weekendForceUntil: Long = 0L,
+    /** Telefone e Câmera continuam à mão no modo fim de semana. */
+    val weekendKeepEssentials: Boolean = true
 ) {
     companion object {
         val DEFAULT_NEWS_SOURCES = setOf("g1", "tecnoblog", "folha")
@@ -417,7 +427,16 @@ class SettingsStore(context: Context) {
                     val ov = pair.substringAfter('=', "").trim()
                     if (pkg.isEmpty() || ov.isEmpty()) null else pkg to ov
                 }.toMap(),
-            iconPack = prefs.getString("icon_pack", "") ?: ""
+            iconPack = prefs.getString("icon_pack", "") ?: "",
+            weekendSchedule = WeekendSchedule.fromKey(prefs.getString("weekend_schedule", null)),
+            weekendStartMin = prefs.getInt("weekend_start_min", 18 * 60).coerceIn(0, 1439),
+            weekendEndMin = prefs.getInt("weekend_end_min", 22 * 60).coerceIn(0, 1439),
+            weekendDays = (prefs.getStringSet("weekend_days", null)
+                ?: setOf(java.util.Calendar.FRIDAY, java.util.Calendar.SATURDAY).map { it.toString() }.toSet())
+                .mapNotNull { it.toIntOrNull() }.filter { it in 1..7 }.toSet(),
+            weekendForce = WeekendForce.entries.getOrElse(prefs.getInt("weekend_force", 0)) { WeekendForce.NONE },
+            weekendForceUntil = prefs.getLong("weekend_force_until", 0L),
+            weekendKeepEssentials = prefs.getBoolean("weekend_keep_essentials", true)
         )
     }
 
@@ -440,7 +459,14 @@ class SettingsStore(context: Context) {
                 enabledNewsSources = cur.enabledNewsSources,
                 icsFeeds = cur.icsFeeds,
                 iconOverrides = cur.iconOverrides,
-                iconPack = cur.iconPack
+                iconPack = cur.iconPack,
+                weekendSchedule = cur.weekendSchedule,
+                weekendStartMin = cur.weekendStartMin,
+                weekendEndMin = cur.weekendEndMin,
+                weekendDays = cur.weekendDays,
+                weekendForce = cur.weekendForce,
+                weekendForceUntil = cur.weekendForceUntil,
+                weekendKeepEssentials = cur.weekendKeepEssentials
             )
         }
     }
@@ -499,6 +525,13 @@ class SettingsStore(context: Context) {
             .putString("icon_fallback", s.iconFallback.key)
             .putString("icon_pack", s.iconPack)
             .putString("icon_overrides", s.iconOverrides.entries.joinToString(",") { "${it.key}=${it.value}" })
+            .putString("weekend_schedule", s.weekendSchedule.key)
+            .putInt("weekend_start_min", s.weekendStartMin)
+            .putInt("weekend_end_min", s.weekendEndMin)
+            .putStringSet("weekend_days", s.weekendDays.map { it.toString() }.toSet())
+            .putInt("weekend_force", s.weekendForce.ordinal)
+            .putLong("weekend_force_until", s.weekendForceUntil)
+            .putBoolean("weekend_keep_essentials", s.weekendKeepEssentials)
             .apply()
     }
 

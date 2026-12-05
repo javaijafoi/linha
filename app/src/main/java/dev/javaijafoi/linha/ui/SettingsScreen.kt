@@ -257,6 +257,12 @@ fun SettingsScreen(
             }
 
             item {
+                SettingGroup("Modo fim de semana", cardUi, lineUi, pal) {
+                    WeekendSettings(settings, nowMs, pal, actions.onUpdate)
+                }
+            }
+
+            item {
                 SettingGroup("Relógio", cardUi, lineUi, pal) {
                     OptionRow("Tamanho", ClockSize.entries, settings.clockSize, pal, label = { it.label }) { v ->
                         actions.onUpdate { it.copy(clockSize = v) }
@@ -1011,4 +1017,112 @@ private fun DockEditor(
             fontSize = 11.5.sp
         )
     }
+}
+
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WeekendSettings(
+    settings: LauncherSettings,
+    nowMs: Long,
+    pal: Pal,
+    onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit
+) {
+    val context = LocalContext.current
+    val active = dev.javaijafoi.linha.data.Weekend.isActive(nowMs, settings)
+    val until = dev.javaijafoi.linha.data.Weekend.activeUntil(nowMs, settings)
+    val next = dev.javaijafoi.linha.data.Weekend.nextWindow(nowMs, settings)
+    val subtitle = when {
+        active -> weekendUntilText(nowMs, until).replaceFirst("de boa", "ligado")
+        next != null -> "próxima vez: " + java.text.SimpleDateFormat("EEEE, HH:mm", java.util.Locale("pt", "BR")).format(java.util.Date(next.startMs))
+        else -> "relógio e 4 jogos no lugar da agenda e das notificações"
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable {
+                val t = System.currentTimeMillis()
+                onUpdate { dev.javaijafoi.linha.data.Weekend.setManual(!active, t, it) }
+            }
+            .padding(vertical = 4.dp)
+    ) {
+        Column(Modifier.weight(1f).padding(end = 10.dp)) {
+            Text("Ligar agora", color = pal.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(subtitle, color = pal.muted, fontSize = 12.sp)
+        }
+        Box(
+            contentAlignment = if (active) Alignment.CenterEnd else Alignment.CenterStart,
+            modifier = Modifier
+                .width(46.dp)
+                .height(28.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(if (active) pal.accent else Color(0xFF3A3A40))
+                .padding(3.dp)
+        ) { Box(Modifier.size(22.dp).clip(CircleShape).background(Color.White)) }
+    }
+
+    OptionRow("Liga sozinho", dev.javaijafoi.linha.data.WeekendSchedule.entries, settings.weekendSchedule, pal, label = { it.label }) { v ->
+        onUpdate { it.copy(weekendSchedule = v, weekendEndMin = if (v != it.weekendSchedule) v.defaultEndMin else it.weekendEndMin) }
+    }
+
+    if (settings.weekendSchedule != dev.javaijafoi.linha.data.WeekendSchedule.MANUAL) {
+        val isFds = settings.weekendSchedule == dev.javaijafoi.linha.data.WeekendSchedule.FDS
+        fun fmt(min: Int) = "%02d:%02d".format(min / 60, min % 60)
+        fun pick(current: Int, set: (Int) -> Unit) {
+            android.app.TimePickerDialog(context, { _, h, m -> set(h * 60 + m) }, current / 60, current % 60, true).show()
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            listOf(
+                Triple("Começa", (if (isFds) "sexta " else "") + fmt(settings.weekendStartMin), true),
+                Triple("Termina", (if (isFds) "domingo " else "") + fmt(settings.weekendEndMin), false)
+            ).forEach { (title, value, isStart) ->
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .border(1.dp, Color(0xFF33333A), RoundedCornerShape(10.dp))
+                        .clickable {
+                            if (isStart) pick(settings.weekendStartMin) { v -> onUpdate { it.copy(weekendStartMin = v) } }
+                            else pick(settings.weekendEndMin) { v -> onUpdate { it.copy(weekendEndMin = v) } }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Text(title, color = pal.muted, fontSize = 11.5.sp)
+                    Text(value, color = pal.ink, fontFamily = pal.timeFont, fontSize = 15.sp)
+                }
+            }
+        }
+        if (settings.weekendSchedule == dev.javaijafoi.linha.data.WeekendSchedule.LIVRE) {
+            val days = listOf(
+                java.util.Calendar.MONDAY to "Seg", java.util.Calendar.TUESDAY to "Ter", java.util.Calendar.WEDNESDAY to "Qua",
+                java.util.Calendar.THURSDAY to "Qui", java.util.Calendar.FRIDAY to "Sex", java.util.Calendar.SATURDAY to "Sáb",
+                java.util.Calendar.SUNDAY to "Dom"
+            )
+            Text("Dias em que começa", color = pal.muted, fontSize = 12.5.sp)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                days.forEach { (d, l) ->
+                    val on = d in settings.weekendDays
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(if (on) pal.ink else Color.Transparent)
+                            .border(1.dp, if (on) pal.ink else Color(0xFF33333A), RoundedCornerShape(9.dp))
+                            .clickable { onUpdate { it.copy(weekendDays = if (on) it.weekendDays - d else it.weekendDays + d) } }
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                    ) { Text(l, color = if (on) Color.Black else pal.ink, fontSize = 12.5.sp, fontWeight = FontWeight.Medium) }
+                }
+            }
+        }
+    }
+
+    OptionRow("Telefone e Câmera à mão", listOf(true, false), settings.weekendKeepEssentials, pal, label = { if (it) "Sim" else "Não" }) { v ->
+        onUpdate { it.copy(weekendKeepEssentials = v) }
+    }
+    Text(
+        text = "Para sair antes da hora, segure o relógio. A agenda e as notificações somem só do Linha: o Android continua avisando como sempre (para silenciar tudo, use o Não perturbe do sistema). Os jogos funcionam sem internet e não guardam placar.",
+        color = pal.dim,
+        fontSize = 12.sp
+    )
 }

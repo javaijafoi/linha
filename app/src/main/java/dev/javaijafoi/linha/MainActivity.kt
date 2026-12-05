@@ -543,7 +543,19 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                Screen.HOME -> {
+                Screen.HOME -> if (dev.javaijafoi.linha.data.Weekend.isActive(nowMs, settings)) {
+                    dev.javaijafoi.linha.ui.WeekendScreen(
+                        settings = settings,
+                        untilMs = dev.javaijafoi.linha.data.Weekend.activeUntil(nowMs, settings),
+                        onExit = {
+                            val t = System.currentTimeMillis()
+                            settingsStore.update { dev.javaijafoi.linha.data.Weekend.setManual(false, t, it) }
+                            nowMs = t
+                        },
+                        onOpenPhone = { openDialer("") },
+                        onOpenCamera = { openCameraApp() }
+                    )
+                } else {
                     HomeScreen(
                         settings = settings,
                         data = HomeData(

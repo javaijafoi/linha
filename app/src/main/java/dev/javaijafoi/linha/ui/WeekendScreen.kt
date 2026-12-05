@@ -102,7 +102,7 @@ import kotlin.random.Random
 enum class FdsGame(val title: String, val sub: String) {
     BOLHAS("Bolhas", "estourar plástico"),
     AREIA("Areia", "passar o ancinho"),
-    PEDRAS("Pedrinhas", "empilhar sem pressa"),
+    PEDRAS("Pedrinhas", "empilhar"),
     LAGO("Lago", "tocar na água")
 }
 

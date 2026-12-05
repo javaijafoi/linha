@@ -242,7 +242,7 @@ internal fun SandGame(pal: Pal, sound: WeekendSound, action: GameAction) {
         fun rake(pts: List<Offset>, alpha: Float) {
             if (pts.size < 2) return
             val center = Path().apply { moveTo(pts[0].x, pts[0].y); pts.drop(1).forEach { lineTo(it.x, it.y) } }
-            drawPath(center, sandColor.copy(alpha = alpha), style = Stroke(spacing * tines + 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(center, sandColor.copy(alpha = alpha), style = Stroke(spacing * tines + 2.dp.toPx(), cap = StrokeCap.Butt, join = StrokeJoin.Round))
             for (t in 0 until tines) {
                 val k = (t - (tines - 1) / 2f) * spacing
                 val path = Path()
@@ -316,6 +316,8 @@ internal fun StonesGame(pal: Pal, sound: WeekendSound, haptic: (HapticKind) -> U
     var hangX by remember { mutableFloatStateOf(-1f) }
     var next by remember { mutableStateOf(randomStone(density.density, 0)) }
     var best by remember { mutableFloatStateOf(0f) }
+    var queued by remember { mutableStateOf(false) }
+    var fallX by remember { mutableFloatStateOf(0f) }
 
     action.label = "Recomeçar"
     action.hint = when (stones.size) {
@@ -335,9 +337,10 @@ internal fun StonesGame(pal: Pal, sound: WeekendSound, haptic: (HapticKind) -> U
         val cam by animateFloatAsState((stackH - (ground - hangY) * 0.5f).coerceAtLeast(0f), tween(500), label = "cam")
 
         fun drop() {
-            if (dropping) return
+            if (dropping) { queued = true; return }
             dropping = true
             val stone = next.copy(x = hangX.coerceIn(next.w / 2, w - next.w / 2))
+            fallX = stone.x
             scope.launch {
                 val restY = ground + cam - stackH - stone.h / 2
                 dropY.snapTo(hangY)
@@ -376,8 +379,8 @@ internal fun StonesGame(pal: Pal, sound: WeekendSound, haptic: (HapticKind) -> U
                     wobble.animateTo(0f, spring(dampingRatio = 0.16f, stiffness = 60f), initialVelocity = amp * 9f * dir)
                 }
                 next = randomStone(density.density, stones.size)
-                hangX = w / 2f
                 dropping = false
+                if (queued) { queued = false; drop() } else hangX = w / 2f
             }
         }
 
@@ -388,12 +391,12 @@ internal fun StonesGame(pal: Pal, sound: WeekendSound, haptic: (HapticKind) -> U
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
-                        if (!dropping) hangX = down.position.x
+                        hangX = down.position.x
                         while (true) {
                             val ev = awaitPointerEvent()
                             val ch = ev.changes.firstOrNull() ?: break
                             if (!ch.pressed) break
-                            if (!dropping) hangX = ch.position.x
+                            hangX = ch.position.x
                             ch.consume()
                         }
                         drop()
@@ -432,8 +435,7 @@ internal fun StonesGame(pal: Pal, sound: WeekendSound, haptic: (HapticKind) -> U
                 )
                 drawRock(Offset(x, hangY), next.w / 2, next.h / 2, next.seed, rim = Color(0xFFF2F2F2))
             } else if (topple == null && dropY.isRunning) {
-                val x = hangX.coerceIn(next.w / 2, size.width - next.w / 2)
-                drawRock(Offset(x, dropY.value), next.w / 2, next.h / 2, next.seed, rim = Color(0xFFF2F2F2))
+                drawRock(Offset(fallX, dropY.value), next.w / 2, next.h / 2, next.seed, rim = Color(0xFFF2F2F2))
             }
         }
     }
@@ -447,7 +449,7 @@ private fun randomStone(density: Float, level: Int): Stone {
 
 // ---------- Jogo 4: Lago ----------
 
-private data class Ripple(val x: Float, val y: Float, val t0: Long, val strength: Float, val r0: Float = 0f) {
+private data class Ripple(val x: Float, val y: Float, val t0: Long, val strength: Float, val r0: Float = 0f, val echo: Boolean = false) {
     val echoed = mutableSetOf<Int>()
 }
 
@@ -474,6 +476,7 @@ internal fun PondGame(pal: Pal, sound: WeekendSound, haptic: (HapticKind) -> Uni
     val rockHit = remember { mutableStateListOf(0L, 0L, 0L) }
     val fish = remember { mutableListOf<Fish>() }
     val speed = with(density) { 70.dp.toPx() } // px por segundo
+    val margin = with(density) { 30.dp.toPx() }
 
     fun rockGeom(i: Int): Pair<Offset, Size> {
         val r = pondRocks[i]
@@ -517,21 +520,21 @@ internal fun PondGame(pal: Pal, sound: WeekendSound, haptic: (HapticKind) -> Uni
                     val sp = when { flee != null -> 0.22f; tgt != null -> 0.11f; else -> 0.035f }
                     f.vx += (dx / d * sp - f.vx) * 0.03f * dt / 16f
                     f.vy += (dy / d * sp - f.vy) * 0.03f * dt / 16f
-                    f.x = (f.x + f.vx * dt).coerceIn(10f, area.width - 10f)
-                    f.y = (f.y + f.vy * dt).coerceIn(10f, area.height - 10f)
+                    f.x = (f.x + f.vx * dt).coerceIn(margin, area.width - margin)
+                    f.y = (f.y + f.vy * dt).coerceIn(margin, area.height - margin)
                 }
                 // Onda que chega numa pedra bate e volta: nasce uma onda menor em volta da pedra.
                 val born = mutableListOf<Ripple>()
                 ripples.forEach { r ->
                     val rad = r.r0 + (now - r.t0) / 1000f * speed
                     for (k in pondRocks.indices) {
-                        if (k in r.echoed || r.strength < 0.18f) continue
+                        if (k in r.echoed || r.echo || r.strength < 0.3f) continue
                         val (c, s) = rockGeom(k)
                         val dist = hypot(c.x - r.x, c.y - r.y)
                         if (dist < 1f) { r.echoed += k; continue }
                         if (rad >= dist - (s.width + s.height) / 2f) {
                             r.echoed += k
-                            born += Ripple(c.x, c.y, now, r.strength * 0.5f, r0 = (s.width + s.height) / 2f).also { it.echoed += k }
+                            born += Ripple(c.x, c.y, now, r.strength * 0.4f, r0 = (s.width + s.height) / 2f, echo = true).also { it.echoed += k }
                             rockHit[k] = now
                         }
                     }
@@ -541,9 +544,9 @@ internal fun PondGame(pal: Pal, sound: WeekendSound, haptic: (HapticKind) -> Uni
             }
             val now = System.currentTimeMillis()
             if (rain && now > nextDrop && area.width > 0) {
-                ripples.add(Ripple(Random.nextFloat() * area.width, Random.nextFloat() * area.height, now, 0.35f))
+                ripples.add(Ripple(Random.nextFloat() * area.width, Random.nextFloat() * area.height, now, 0.3f))
                 if (Random.nextInt(4) == 0) sound.note(Random.nextInt(7), 0.12f)
-                nextDrop = now + Random.nextLong(250, 800)
+                nextDrop = now + Random.nextLong(450, 1300)
             }
             if (target != null && ripples.none { it.strength >= 1f && now - it.t0 < 4000 }) target = null
         }
@@ -591,12 +594,14 @@ internal fun PondGame(pal: Pal, sound: WeekendSound, haptic: (HapticKind) -> Uni
         // Ondas (por baixo das pedras e da folha).
         ripples.forEach { r ->
             val age = (now - r.t0) / 1000f
-            val rings = if (r.strength >= 0.9f) 3 else 2
+            val rings = when { r.echo -> 1; r.strength >= 0.9f -> 3; else -> 2 }
+            // Eco da pedra e chuva somem mais rápido (onda menor).
+            val life = when { r.echo -> 1.1f; r.strength < 0.5f -> 1.6f; else -> 2.8f }
             for (i in 0 until rings) {
                 val a = age - i * 0.28f
                 if (a <= 0f) continue
-                val rad = r.r0 + a * speed
-                val alpha = ((1f - a / 2.8f) * 0.85f * r.strength).coerceIn(0f, 1f)
+                val rad = r.r0 + a * speed * (if (r.echo) 0.6f else 1f)
+                val alpha = ((1f - a / life) * 0.85f * r.strength).coerceIn(0f, 1f)
                 if (alpha > 0.01f) drawCircle(pal.ink.copy(alpha = alpha), rad, Offset(r.x, r.y), style = Stroke(sw))
             }
         }
@@ -639,11 +644,11 @@ internal fun PondGame(pal: Pal, sound: WeekendSound, haptic: (HapticKind) -> Uni
             val c = Offset(size.width * r.fx, size.height * r.fy)
             val rx = r.rxDp.dp.toPx()
             val ry = r.ryDp.dp.toPx()
-            val hit = ((1f - (now - rockHit[k]) / 700f)).coerceIn(0f, 1f)
+            val hit = ((1f - (now - rockHit[k]) / 900f)).coerceIn(0f, 1f)
             drawPath(
-                blobPath(c, rx + 3.dp.toPx(), ry + 3.dp.toPx(), r.seed),
-                pal.ink.copy(alpha = 0.10f + 0.45f * hit),
-                style = Stroke(1.dp.toPx())
+                blobPath(c, rx + 4.dp.toPx(), ry + 4.dp.toPx(), r.seed),
+                pal.ink.copy(alpha = 0.12f + 0.7f * hit),
+                style = Stroke((1f + 1.5f * hit).dp.toPx())
             )
             drawRock(c, rx, ry, r.seed)
         }

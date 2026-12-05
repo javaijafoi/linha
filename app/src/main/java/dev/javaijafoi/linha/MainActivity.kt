@@ -84,6 +84,7 @@ import dev.javaijafoi.linha.ui.HomeScreen
 import dev.javaijafoi.linha.ui.NewsScreen
 import dev.javaijafoi.linha.ui.SettingsActions
 import dev.javaijafoi.linha.ui.SettingsScreen
+import dev.javaijafoi.linha.ui.WIZARD_FAVORITES_STEP
 import dev.javaijafoi.linha.ui.WizardScreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -143,6 +144,7 @@ class MainActivity : ComponentActivity() {
             var screen by remember {
                 mutableStateOf(if (settings.wizardDone) Screen.HOME else Screen.WIZARD)
             }
+            var wizardStartStep by remember { mutableIntStateOf(0) }
             var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
             var loadedDays by remember { mutableIntStateOf(14) }
             val initCal = remember { Calendar.getInstance() }
@@ -272,7 +274,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            // O mesmo deslize pode chegar duas vezes (rodapé/topo e a tela inteira leem o gesto):
+            // ignora a repetição para não abrir a câmera ou a cortina duas vezes.
+            var lastGesture by remember { mutableStateOf<Pair<HomeGestureAction, Long>?>(null) }
             fun executeHomeGesture(action: HomeGestureAction) {
+                val t = System.currentTimeMillis()
+                val prev = lastGesture
+                if (prev != null && prev.first == action && t - prev.second < 600L) return
+                lastGesture = action to t
                 when (action) {
                     HomeGestureAction.NADA -> {}
                     HomeGestureAction.GAVETA -> screen = Screen.DRAWER
@@ -505,6 +514,7 @@ class MainActivity : ComponentActivity() {
                 Screen.WIZARD -> {
                     WizardScreen(
                         settings = settings,
+                        initialStep = wizardStartStep,
                         apps = apps,
                         calendars = calendars,
                         previewEvents = previewEvents,
@@ -569,8 +579,11 @@ class MainActivity : ComponentActivity() {
                             updateVersion = when (val u = updateState) {
                                 is dev.javaijafoi.linha.data.UpdateState.Available -> u.release.versionName
                                 is dev.javaijafoi.linha.data.UpdateState.ReadyToInstall -> u.release.versionName
+                                is dev.javaijafoi.linha.data.UpdateState.Downloading -> u.release.versionName
                                 else -> null
                             },
+                            homeTick = homeTick,
+                            updateProgress = (updateState as? dev.javaijafoi.linha.data.UpdateState.Downloading)?.progress,
                             loadedDays = loadedDays,
                             maxDays = 90,
                             monthViewYear = monthViewYear,
@@ -678,7 +691,10 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onOpenAppInfo = { pkg -> appsRepo.openAppInfo(pkg) },
-                        onOpenWizardFavorites = { screen = Screen.WIZARD },
+                        onOpenWizardFavorites = {
+                            wizardStartStep = WIZARD_FAVORITES_STEP
+                            screen = Screen.WIZARD
+                        },
                         onDrawerGesture = { action -> executeDrawerGesture(action) },
                         onClose = { screen = Screen.HOME }
                     )
@@ -712,7 +728,10 @@ class MainActivity : ComponentActivity() {
                         actions = SettingsActions(
                             onUpdate = { fn -> settingsStore.update(fn) },
                             onResetVisual = { settingsStore.resetVisualDefaults() },
-                            onOpenWizard = { screen = Screen.WIZARD },
+                            onOpenWizard = {
+                                wizardStartStep = 0
+                                screen = Screen.WIZARD
+                            },
                             onOpenNotifSettings = { openNotificationListenerSettings() },
                             onOpenAppDetails = { appsRepo.openAppInfo(packageName) },
                             onRequestCalendarPerm = {
@@ -763,7 +782,7 @@ class MainActivity : ComponentActivity() {
                     androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.width(14.dp))
                     androidx.compose.material3.Text(
                         "Desfazer",
-                        color = androidx.compose.ui.graphics.Color(0xFFFF8A3D),
+                        color = androidx.compose.ui.graphics.Color(settings.accent.hex),
                         fontSize = 13.sp,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                         modifier = androidx.compose.ui.Modifier.clickable {
@@ -778,6 +797,19 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openNotificationListenerSettings() {
+        // Android 11+: abre direto a chave do Linha, em vez da lista de todos os apps.
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            try {
+                startActivity(
+                    Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
+                        Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                        android.content.ComponentName(this, dev.javaijafoi.linha.data.NotifListener::class.java).flattenToString()
+                    )
+                )
+                return
+            } catch (_: Throwable) {
+            }
+        }
         try {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         } catch (_: Throwable) {
@@ -812,6 +844,12 @@ class MainActivity : ComponentActivity() {
             android.widget.Toast.makeText(this, "Rodapé cheio (5). Tire um em Ajustes > Rodapé da home.", android.widget.Toast.LENGTH_LONG).show()
             return
         }
+        val adding = key !in cur.dockItems
+        android.widget.Toast.makeText(
+            this,
+            if (adding) "Fixado no rodapé da home" else "Tirado do rodapé",
+            android.widget.Toast.LENGTH_SHORT
+        ).show()
         store.update { s ->
             val next = if (key in s.dockItems) s.dockItems - key else s.dockItems + key
             s.copy(

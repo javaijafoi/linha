@@ -48,7 +48,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
-private val WEEK_SHORT = arrayOf("DOM", "SEG", "TER", "QUA", "QUI", "SEX", "SAB")
+private val WEEK_SHORT = arrayOf("DOM", "SEG", "TER", "QUA", "QUI", "SEX", "SÁB")
 private val WEEK_LETTERS = arrayOf("D", "S", "T", "Q", "Q", "S", "S")
 private val ptBr = Locale("pt", "BR")
 
@@ -206,7 +206,7 @@ fun AgendaDayStrip(
         ) {
             Icon(
                 imageVector = Icons.Rounded.CalendarMonth,
-                contentDescription = "Expandir mês",
+                contentDescription = "Mês",
                 tint = pal.muted,
                 modifier = Modifier.size(18.dp)
             )

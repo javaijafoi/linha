@@ -200,10 +200,10 @@ object NotifStore {
         if (sbn.packageName == myPkg) return null
         val n = sbn.notification ?: return null
         if ((n.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return null
-        if ((n.flags and Notification.FLAG_ONGOING_EVENT) != 0) return null
         // Notificações que não dá para dispensar: serviços em primeiro plano e avisos fixos
         // do sistema (ex.: HyperOS "Serviços de interconectividade ... está em execução").
         if (hideOngoing) {
+            if ((n.flags and Notification.FLAG_ONGOING_EVENT) != 0) return null
             if (sbn.isOngoing || !sbn.isClearable) return null
             if ((n.flags and (Notification.FLAG_FOREGROUND_SERVICE or Notification.FLAG_NO_CLEAR)) != 0) return null
             if (n.category == Notification.CATEGORY_SERVICE) return null

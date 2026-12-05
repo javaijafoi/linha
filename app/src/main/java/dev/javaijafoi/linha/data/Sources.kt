@@ -503,7 +503,9 @@ suspend fun loadWeather(context: Context): Weather? = withContext(Dispatchers.IO
         "&current=temperature_2m,weather_code" +
         "&hourly=temperature_2m,precipitation_probability,weather_code" +
         "&daily=temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max" +
-        "&forecast_days=8&timezone=auto"
+        // Horários no fuso do celular (o parser lê como hora local). Com "auto" vinham no fuso
+        // do lugar, e a previsão por hora ficava deslocada quando os dois não batiam.
+        "&forecast_days=8&timezone=" + java.net.URLEncoder.encode(java.util.TimeZone.getDefault().id, "UTF-8")
 
     val body = httpGet(url) ?: return@withContext null
     val fetchedMs = System.currentTimeMillis()

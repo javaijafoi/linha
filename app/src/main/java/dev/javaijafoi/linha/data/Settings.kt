@@ -293,12 +293,13 @@ data class LauncherSettings(
     val defaultDrawerTab: DrawerTab = DrawerTab.FAV,
     val openKeyboardOnDrawer: Boolean = false,
     val leftPanel: LeftPanel = LeftPanel.DISCOVER,
-    val doubleTapLock: Boolean = true,
+    val doubleTapLock: Boolean = false,
     val homeSwipeLeft: HomeGestureAction = HomeGestureAction.DISCOVER,
     val homeSwipeRight: HomeGestureAction = HomeGestureAction.NOTICIAS,
     val homeSwipeUp: HomeGestureAction = HomeGestureAction.GAVETA,
     val homeSwipeDown: HomeGestureAction = HomeGestureAction.NOTIFICACOES,
-    val homeDoubleTap: HomeGestureAction = HomeGestureAction.TRAVAR,
+    /** "Apagar tela" (TRAVAR) saiu com o serviço de acessibilidade; o padrão agora é Nada. */
+    val homeDoubleTap: HomeGestureAction = HomeGestureAction.NADA,
     val drawerSwipeDown: DrawerGestureAction = DrawerGestureAction.FECHAR,
     val drawerSwipeLeft: DrawerGestureAction = DrawerGestureAction.DISCOVER,
     val drawerSwipeRight: DrawerGestureAction = DrawerGestureAction.FECHAR,
@@ -365,8 +366,6 @@ class SettingsStore(context: Context) {
         val muted = prefs.getStringSet("muted_notif_packages", emptySet()) ?: emptySet()
         val news = prefs.getStringSet("enabled_news_sources", LauncherSettings.DEFAULT_NEWS_SOURCES)
             ?: LauncherSettings.DEFAULT_NEWS_SOURCES
-        val doubleTapLegacy = prefs.getBoolean("double_tap_lock", true)
-        val homeDoubleTapDefault = if (doubleTapLegacy) HomeGestureAction.TRAVAR else HomeGestureAction.NADA
         val feeds = decodeIcsFeeds(prefs.getString("ics_feeds_json", null))
 
         return LauncherSettings(
@@ -394,12 +393,12 @@ class SettingsStore(context: Context) {
             defaultDrawerTab = DrawerTab.fromKey(prefs.getString("default_drawer_tab", null)),
             openKeyboardOnDrawer = prefs.getBoolean("open_keyboard_drawer", false),
             leftPanel = LeftPanel.fromKey(prefs.getString("left_panel", null)),
-            doubleTapLock = doubleTapLegacy,
+            doubleTapLock = false,
             homeSwipeLeft = HomeGestureAction.fromKey(prefs.getString("home_swipe_left", null), HomeGestureAction.DISCOVER),
             homeSwipeRight = HomeGestureAction.fromKey(prefs.getString("home_swipe_right", null), HomeGestureAction.NOTICIAS),
             homeSwipeUp = HomeGestureAction.fromKey(prefs.getString("home_swipe_up", null), HomeGestureAction.GAVETA),
             homeSwipeDown = HomeGestureAction.fromKey(prefs.getString("home_swipe_down", null), HomeGestureAction.NOTIFICACOES),
-            homeDoubleTap = HomeGestureAction.fromKey(prefs.getString("home_double_tap", null), homeDoubleTapDefault),
+            homeDoubleTap = HomeGestureAction.fromKey(prefs.getString("home_double_tap", null), HomeGestureAction.NADA),
             drawerSwipeDown = DrawerGestureAction.fromKey(prefs.getString("drawer_swipe_down", null), DrawerGestureAction.FECHAR),
             drawerSwipeLeft = DrawerGestureAction.fromKey(prefs.getString("drawer_swipe_left", null), DrawerGestureAction.DISCOVER),
             drawerSwipeRight = DrawerGestureAction.fromKey(prefs.getString("drawer_swipe_right", null), DrawerGestureAction.FECHAR),
@@ -446,27 +445,31 @@ class SettingsStore(context: Context) {
         save(next)
     }
 
+    /**
+     * "Voltar às sugestões visuais": só a aparência volta ao padrão. Rodapé, gestos,
+     * notificações, agendas e modo fim de semana ficam como a pessoa deixou.
+     */
     fun resetVisualDefaults() {
+        val d = LauncherSettings()
         update { cur ->
-            LauncherSettings(
-                wizardDone = cur.wizardDone,
-                favoritePackages = cur.favoritePackages,
-                favoriteContacts = cur.favoriteContacts,
-                dockItems = cur.dockItems,
-                selectedCalendarIds = cur.selectedCalendarIds,
-                calendarFilterConfigured = cur.calendarFilterConfigured,
-                mutedNotifPackages = cur.mutedNotifPackages,
-                enabledNewsSources = cur.enabledNewsSources,
-                icsFeeds = cur.icsFeeds,
-                iconOverrides = cur.iconOverrides,
-                iconPack = cur.iconPack,
-                weekendSchedule = cur.weekendSchedule,
-                weekendStartMin = cur.weekendStartMin,
-                weekendEndMin = cur.weekendEndMin,
-                weekendDays = cur.weekendDays,
-                weekendForce = cur.weekendForce,
-                weekendForceUntil = cur.weekendForceUntil,
-                weekendKeepEssentials = cur.weekendKeepEssentials
+            cur.copy(
+                accent = d.accent,
+                bg = d.bg,
+                font = d.font,
+                timeFont = d.timeFont,
+                clockSize = d.clockSize,
+                clockPos = d.clockPos,
+                weatherMode = d.weatherMode,
+                topStripMode = d.topStripMode,
+                tlStyle = d.tlStyle,
+                density = d.density,
+                agoraPulse = d.agoraPulse,
+                timelineEdgeFade = d.timelineEdgeFade,
+                drawerFormat = d.drawerFormat,
+                iconStyle = d.iconStyle,
+                iconColor = d.iconColor,
+                iconBg = d.iconBg,
+                iconFallback = d.iconFallback
             )
         }
     }

@@ -5,6 +5,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -79,7 +81,7 @@ fun IconPickerDialog(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AppIcon(app, pal, 36.dp, RoundedCornerShape(10.dp))
                 Spacer(Modifier.width(12.dp))
-                Text("Ícone de ${app.label}", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text("Ícone · ${app.label}", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             }
         },
         text = {
@@ -127,7 +129,10 @@ fun IconPickerDialog(
                         ) {
                             items(ordered, key = { it.key }) { gl ->
                                 Cell(selected = current == "g:${gl.key}", pal = pal, onClick = { onPick("g:${gl.key}") }) {
-                                    AppIcon(app, pal, 40.dp, force = "g:${gl.key}")
+                                    // Leitor de tela fala o nome do desenho, não o do app.
+                                    Box(Modifier.clearAndSetSemantics { contentDescription = gl.name }) {
+                                        AppIcon(app, pal, 40.dp, force = "g:${gl.key}")
+                                    }
                                 }
                             }
                         }

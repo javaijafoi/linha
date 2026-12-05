@@ -3,10 +3,26 @@ package dev.javaijafoi.linha.ui
 import android.app.PendingIntent
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -26,29 +42,40 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
@@ -65,6 +92,7 @@ import dev.javaijafoi.linha.data.AppEntry
 import dev.javaijafoi.linha.data.CalEvent
 import dev.javaijafoi.linha.data.ClockPos
 import dev.javaijafoi.linha.data.ClockSize
+import dev.javaijafoi.linha.data.DayTapMode
 import dev.javaijafoi.linha.data.FavMode
 import dev.javaijafoi.linha.data.HomeGestureAction
 import dev.javaijafoi.linha.data.LauncherSettings
@@ -72,8 +100,21 @@ import dev.javaijafoi.linha.data.NotifAction
 import dev.javaijafoi.linha.data.NotifItem
 import dev.javaijafoi.linha.data.SearchBarMode
 import dev.javaijafoi.linha.data.TlStyle
+import dev.javaijafoi.linha.data.TopStripMode
 import dev.javaijafoi.linha.data.Weather
 import dev.javaijafoi.linha.data.WeatherMode
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import java.util.Calendar
+
+/** Um item do rodapé da home: app ou pessoa. */
+sealed interface DockEntry {
+    val label: String
+    data class App(val app: AppEntry) : DockEntry { override val label get() = app.label }
+    data class Person(val contact: dev.javaijafoi.linha.data.ContactEntry) : DockEntry {
+        override val label get() = contact.name.substringBefore(' ')
+    }
+}
 
 data class HomeData(
     val nowMs: Long,
@@ -82,8 +123,20 @@ data class HomeData(
     val weather: Weather?,
     val alarm: AlarmInfo?,
     val favoriteApps: List<AppEntry>,
+    /** Rodapé na ordem escolhida nos Ajustes (apps e pessoas). */
+    val dock: List<DockEntry> = emptyList(),
     val hasNotifAccess: Boolean,
-    val hasCalendarPerm: Boolean
+    val hasCalendarPerm: Boolean,
+    /** Versão nova disponível no GitHub (null se não há). */
+    val updateVersion: String? = null,
+    /** Muda a cada toque no botão Início: a home volta para o "agora". */
+    val homeTick: Long = 0L,
+    /** 0..1 enquanto baixa a atualização; null fora do download. */
+    val updateProgress: Float? = null,
+    val loadedDays: Int = 14,
+    val maxDays: Int = 90,
+    val monthViewYear: Int = Calendar.getInstance().get(Calendar.YEAR),
+    val monthViewMonth: Int = Calendar.getInstance().get(Calendar.MONTH)
 )
 
 data class HomeActions(
@@ -91,79 +144,240 @@ data class HomeActions(
     val onHomeGesture: (HomeGestureAction) -> Unit,
     val onOpenSettings: () -> Unit,
     val onOpenClock: () -> Unit,
-    val onOpenCalendar: () -> Unit,
+    val onOpenCalendar: (CalEvent?) -> Unit,
     val onDismissNotif: (NotifItem) -> Unit,
+    /** Some só do Linha (fica na barra do celular). */
+    val onArchiveNotif: (NotifItem) -> Unit = {},
     val onReplyNotif: (NotifItem, NotifAction, String) -> Unit,
     val onMuteApp: (String) -> Unit,
     val onLaunchApp: (AppEntry) -> Unit,
     val onOpenNotifPermission: () -> Unit,
-    val onOpenCalendarPermission: () -> Unit
+    val onOpenCalendarPermission: () -> Unit,
+    val onOpenUpdate: () -> Unit = {},
+    /** Toque numa pessoa do rodapé: WhatsApp, ou liga se ela não tiver. */
+    val onOpenContact: (dev.javaijafoi.linha.data.ContactEntry) -> Unit = {},
+    val onLoadMoreDays: () -> Unit = {},
+    val onViewMonthChanged: (year: Int, month: Int) -> Unit = { _, _ -> },
+    val onEnsureDateLoaded: (dayStartMs: Long) -> Unit = {}
 )
 
 @Composable
 fun HomeScreen(
     settings: LauncherSettings,
     data: HomeData,
-    actions: HomeActions
+    actions: HomeActions,
+    /** Modo fim de semana: ocupa o lugar do topo e da linha do tempo; rodapé e busca continuam. */
+    weekend: (@Composable () -> Unit)? = null,
+    /** Um jogo do modo fim de semana está aberto: os deslizes da home não disparam. */
+    blockGestures: Boolean = false
 ) {
     val pal = paletteFor(settings)
     val context = LocalContext.current
-    val timeline = remember(data.nowMs, settings, data.notifs, data.events, data.weather, data.alarm) {
+    val scope = rememberCoroutineScope()
+    val haptic = rememberHaptic(settings.hapticsEnabled)
+    val todayStartMs = remember(data.nowMs) { startOfDayMs(data.nowMs) }
+    val todayKey = remember(todayStartMs) { dayKeyFor(todayStartMs) }
+    val tomorrowKey = remember(todayStartMs) {
+        val c = Calendar.getInstance().apply {
+            timeInMillis = todayStartMs
+            add(Calendar.DAY_OF_YEAR, 1)
+        }
+        dayKeyFor(c.timeInMillis)
+    }
+
+    var monthExpanded by remember { mutableStateOf(false) }
+    var showHiddenPast by remember { mutableStateOf(false) }
+    var selectedDayKey by remember { mutableStateOf(todayKey) }
+    var visibleDayKey by remember { mutableStateOf(todayKey) }
+    var pinnedDayKey by remember { mutableStateOf<String?>(null) }
+    var pendingJumpKey by remember { mutableStateOf<String?>(null) }
+
+    val timeline = remember(
+        data.nowMs,
+        settings,
+        data.notifs,
+        data.events,
+        data.weather,
+        data.alarm,
+        data.loadedDays,
+        pinnedDayKey
+    ) {
         buildTimeline(
             nowMs = data.nowMs,
             settings = settings,
             notifs = data.notifs,
             events = data.events,
             weather = data.weather,
-            alarm = data.alarm
+            alarm = data.alarm,
+            horizonDays = data.loadedDays,
+            pinnedDayKey = pinnedDayKey,
+            // Na última hora o alarme já aparece no cartão do topo: não repete na lista.
+            hideAlarmWithinMs = 60 * 60_000L
         )
     }
     var expandedNotifId by remember { mutableStateOf<String?>(null) }
+    // Gestos lidos depois dos filhos (passo Final), sem consumir, para funcionarem em qualquer
+    // ponto da tela mesmo com a lista rolável por cima. Para cima só vale com a lista no fim,
+    // para baixo só com a lista no topo. Um deslize lateral que um item já usou (dispensar
+    // notificação) não dispara o gesto da home.
+    val listState = rememberLazyListState()
+    val gestureSettings by rememberUpdatedState(settings)
+    val gestureActions by rememberUpdatedState(actions)
+
+    fun selectDay(key: String, dayStartMs: Long) {
+        selectedDayKey = key
+        val cal = Calendar.getInstance().apply { timeInMillis = dayStartMs }
+        actions.onViewMonthChanged(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH))
+
+        if (settings.dayTapMode == DayTapMode.PULAR) {
+            actions.onEnsureDateLoaded(dayStartMs)
+            visibleDayKey = key
+            pinnedDayKey = if (key != todayKey && key != tomorrowKey) key else null
+            pendingJumpKey = key
+        } else {
+            visibleDayKey = key
+        }
+        if (settings.autoCollapseMonth) {
+            monthExpanded = false
+        }
+    }
+
+    fun backToNow() {
+        haptic(HapticKind.CONFIRM)
+        selectedDayKey = todayKey
+        visibleDayKey = todayKey
+        pinnedDayKey = null
+        pendingJumpKey = null
+        monthExpanded = false
+        val cal = Calendar.getInstance().apply { timeInMillis = todayStartMs }
+        actions.onViewMonthChanged(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH))
+        scope.launch {
+            listState.animateScrollToItem(0)
+        }
+    }
+
+    // Botão Início (mesmo voltando de outro app): volta ao "agora", como os outros launchers.
+    LaunchedEffect(data.homeTick) {
+        if (data.homeTick == 0L) return@LaunchedEffect
+        selectedDayKey = todayKey
+        visibleDayKey = todayKey
+        pinnedDayKey = null
+        pendingJumpKey = null
+        monthExpanded = false
+        expandedNotifId = null
+        val cal = Calendar.getInstance().apply { timeInMillis = todayStartMs }
+        actions.onViewMonthChanged(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH))
+        listState.scrollToItem(0)
+    }
+
+    // Infinite scroll loader
+    LaunchedEffect(listState, data.loadedDays, data.maxDays, settings.dayTapMode) {
+        if (settings.dayTapMode != DayTapMode.PULAR) return@LaunchedEffect
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val lastIdx = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            lastIdx to info.totalItemsCount
+        }.distinctUntilChanged().collect { (lastIdx, total) ->
+            if (total > 0 && lastIdx >= total - 3 && data.loadedDays < data.maxDays) {
+                actions.onLoadMoreDays()
+            }
+        }
+    }
+
+    // Scroll-spy syncing the 7-day strip with the visible timeline day
+    LaunchedEffect(listState, settings.dayTapMode, todayKey) {
+        if (settings.dayTapMode != DayTapMode.PULAR) return@LaunchedEffect
+        snapshotFlow {
+            val info = listState.layoutInfo
+            if (listState.firstVisibleItemIndex <= 1 && listState.firstVisibleItemScrollOffset < 80) {
+                todayKey
+            } else {
+                val firstDay = info.visibleItemsInfo.firstOrNull { it.key.toString().startsWith("day:") }
+                firstDay?.key?.toString()?.removePrefix("day:")
+            }
+        }.distinctUntilChanged().collect { detected ->
+            if (detected != null) {
+                visibleDayKey = detected
+            }
+        }
+    }
+
+    // Pending scroll jump when user taps a day in PULAR mode
+    LaunchedEffect(pendingJumpKey, timeline) {
+        val target = pendingJumpKey ?: return@LaunchedEffect
+        if (target == todayKey) {
+            listState.animateScrollToItem(0)
+            pendingJumpKey = null
+        } else {
+            val idx = findTimelineDayIndex(
+                targetKey = target,
+                todayKey = todayKey,
+                tomorrowKey = tomorrowKey,
+                data = data,
+                timeline = timeline
+            )
+            if (idx != null) {
+                listState.animateScrollToItem(idx)
+                pendingJumpKey = null
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(pal.backgroundBrush)
-            .pointerInput(settings.homeDoubleTap) {
+            .pointerInput(settings.homeDoubleTap, weekend != null, blockGestures) {
+                if (blockGestures) return@pointerInput
                 detectTapGestures(
                     onDoubleTap = {
                         actions.onHomeGesture(settings.homeDoubleTap)
                     },
-                    onLongPress = {
+                    // No modo fim de semana segurar é do relógio (voltar à semana).
+                    onLongPress = if (weekend != null) null else { _ ->
                         actions.onOpenSettings()
                     }
                 )
             }
-            .pointerInput(settings.homeSwipeLeft, settings.homeSwipeRight) {
-                var dx = 0f
-                detectHorizontalDragGestures(
-                    onDragStart = { dx = 0f },
-                    onHorizontalDrag = { _, dragAmount -> dx += dragAmount },
-                    onDragEnd = {
-                        when {
-                            dx < -110f -> actions.onHomeGesture(settings.homeSwipeLeft)
-                            dx > 110f -> actions.onHomeGesture(settings.homeSwipeRight)
+            .pointerInput(blockGestures) {
+                if (blockGestures) return@pointerInput
+                val threshold = 110f
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
+                    val atTop = !listState.canScrollBackward
+                    val atEnd = !listState.canScrollForward
+                    var total = Offset.Zero
+                    var done = false
+                    var usedByChild = false
+                    while (true) {
+                        val ev = awaitPointerEvent(PointerEventPass.Final)
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        total += ch.position - ch.previousPosition
+                        if (ch.isConsumed && kotlin.math.abs(total.x) > kotlin.math.abs(total.y)) usedByChild = true
+                        if (!done) {
+                            val st = gestureSettings
+                            val ax = kotlin.math.abs(total.x)
+                            val ay = kotlin.math.abs(total.y)
+                            if (ay > ax * 1.2f) {
+                                if (total.y < -threshold && atEnd && !listState.canScrollForward) {
+                                    done = true; gestureActions.onHomeGesture(st.homeSwipeUp)
+                                } else if (total.y > threshold && atTop && !listState.canScrollBackward) {
+                                    done = true; gestureActions.onHomeGesture(st.homeSwipeDown)
+                                }
+                            } else if (!usedByChild && ax > threshold * 1.6f && ay < ax * 0.5f) {
+                                done = true
+                                gestureActions.onHomeGesture(if (total.x < 0) st.homeSwipeLeft else st.homeSwipeRight)
+                            }
                         }
+                        if (!ch.pressed) break
                     }
-                )
-            }
-            .pointerInput(settings.homeSwipeDown, settings.homeSwipeUp) {
-                var dy = 0f
-                detectVerticalDragGestures(
-                    onDragStart = { dy = 0f },
-                    onVerticalDrag = { _, dragAmount -> dy += dragAmount },
-                    onDragEnd = {
-                        when {
-                            dy > 100f -> actions.onHomeGesture(settings.homeSwipeDown)
-                            dy < -100f -> actions.onHomeGesture(settings.homeSwipeUp)
-                        }
-                    }
-                )
+                }
             }
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 20.dp, vertical = 14.dp)
     ) {
+        if (weekend == null) {
         // Header (Clock + Date/Weather + discreet Settings trigger)
         Box(
             modifier = Modifier.pointerInput(settings.homeSwipeDown) {
@@ -182,68 +396,135 @@ fun HomeScreen(
                 nowMs = data.nowMs,
                 weather = data.weather,
                 pal = pal,
+                monthExpanded = monthExpanded,
                 onOpenClock = actions.onOpenClock,
-                onOpenCalendar = actions.onOpenCalendar,
-                onOpenSettings = actions.onOpenSettings
+                onToggleMonth = {
+                    haptic(HapticKind.TICK)
+                    monthExpanded = !monthExpanded
+                },
+                onOpenSettings = actions.onOpenSettings,
+                onOpenDiscover = if (settings.discoverButton) {
+                    { actions.onHomeGesture(HomeGestureAction.DISCOVER) }
+                } else null
             )
         }
 
-        // Hourly weather strip
-        if (settings.weatherMode == WeatherMode.FAIXA && data.weather != null && data.weather.hours.isNotEmpty()) {
-            Spacer(Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                data.weather.hours.forEach { hr ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = hr.hourLabel,
-                            color = pal.muted,
-                            fontFamily = pal.timeFont,
-                            fontSize = 11.sp
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = "${hr.tempC}°",
-                            color = if (hr.isRain) pal.rain else pal.ink,
-                            fontFamily = pal.primaryFont,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
-                        )
+        // Top strip: 7-day agenda navigator (default), hourly weather, or hidden
+        when (settings.topStripMode) {
+            TopStripMode.DIAS -> {
+                Spacer(Modifier.height(10.dp))
+                AgendaDayStrip(
+                    todayStartMs = todayStartMs,
+                    activeDayKey = if (settings.dayTapMode == DayTapMode.FILTRAR) selectedDayKey else visibleDayKey,
+                    eventDayKeys = timeline.eventDayKeys,
+                    pal = pal,
+                    weather = if (settings.weatherMode != WeatherMode.AVISOS) data.weather else null,
+                    hapticsEnabled = settings.hapticsEnabled,
+                    onSelectDay = { key, ms -> selectDay(key, ms) },
+                    onToggleMonth = { monthExpanded = !monthExpanded }
+                )
+                if (settings.weatherMode != WeatherMode.AVISOS) {
+                    DayHoursRow(
+                        weather = data.weather,
+                        dayKey = if (settings.dayTapMode == DayTapMode.FILTRAR) selectedDayKey else visibleDayKey,
+                        nowMs = data.nowMs,
+                        pal = pal
+                    )
+                }
+            }
+            TopStripMode.CLIMA -> {
+                if (settings.weatherMode != WeatherMode.AVISOS && data.weather != null && data.weather.hours.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        data.weather.hours.forEach { hr ->
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = hr.hourLabel,
+                                    color = pal.muted,
+                                    fontFamily = pal.timeFont,
+                                    fontSize = 11.sp
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = "${hr.tempC}°",
+                                    color = if (hr.isRain) pal.rain else pal.ink,
+                                    fontFamily = pal.primaryFont,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
                     }
                 }
             }
+            TopStripMode.NENHUMA -> {}
         }
+
+        ExpandableMonthCalendar(
+            expanded = monthExpanded,
+            todayStartMs = todayStartMs,
+            viewYear = data.monthViewYear,
+            viewMonth = data.monthViewMonth,
+            selectedDayKey = selectedDayKey,
+            eventDayKeys = timeline.eventDayKeys,
+            pal = pal,
+            hapticsEnabled = settings.hapticsEnabled,
+            onPrevMonth = {
+                val c = Calendar.getInstance().apply {
+                    set(data.monthViewYear, data.monthViewMonth, 1)
+                    add(Calendar.MONTH, -1)
+                }
+                actions.onViewMonthChanged(c.get(Calendar.YEAR), c.get(Calendar.MONTH))
+            },
+            onNextMonth = {
+                val c = Calendar.getInstance().apply {
+                    set(data.monthViewYear, data.monthViewMonth, 1)
+                    add(Calendar.MONTH, 1)
+                }
+                actions.onViewMonthChanged(c.get(Calendar.YEAR), c.get(Calendar.MONTH))
+            },
+            onToday = { backToNow() },
+            onSelectDay = { key, ms -> selectDay(key, ms) }
+        )
 
         // Urgent alarm banner (next 60 minutes)
         val alarm = data.alarm
         if (alarm != null && alarm.triggerMs - data.nowMs in 1..(60 * 60_000L)) {
             val minLeft = ((alarm.triggerMs - data.nowMs) / 60_000L).coerceAtLeast(1)
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(pal.accent.copy(alpha = 0.14f))
-                    .border(1.dp, pal.accent.copy(alpha = 0.38f), RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(pal.accent.copy(alpha = 0.12f))
+                    .border(1.dp, pal.accent.copy(alpha = 0.32f), RoundedCornerShape(12.dp))
                     .clickable { actions.onOpenClock() }
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
             ) {
-                Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.Alarm,
+                        contentDescription = null,
+                        tint = pal.accent,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
                     Text(
                         text = formatHHmm(alarm.triggerMs),
                         color = pal.accent,
-                        fontFamily = pal.primaryFont,
-                        fontSize = 22.sp,
+                        fontFamily = pal.timeFont,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Medium
                     )
                     Text(
-                        text = "alarme em $minLeft min",
+                        text = "  ·  alarme em $minLeft min",
                         color = pal.muted,
-                        fontSize = 11.5.sp
+                        fontSize = 12.sp
                     )
                 }
                 Box(
@@ -259,214 +540,591 @@ fun HomeScreen(
 
         Spacer(Modifier.height(12.dp))
 
-        // Timeline list
-        LazyColumn(
+        val showBackToNow = listState.firstVisibleItemIndex > 1 ||
+            visibleDayKey != todayKey ||
+            (settings.dayTapMode == DayTapMode.FILTRAR && selectedDayKey != todayKey)
+
+        // Timeline list + floating "↑ agora" pill
+        Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
         ) {
-            if (!data.hasNotifAccess) {
-                item(key = "perm:notif") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 8.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(pal.cardBg)
-                            .border(1.dp, pal.line, RoundedCornerShape(10.dp))
-                            .clickable { actions.onOpenNotifPermission() }
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                    ) {
-                        Text(
-                            text = "Toque aqui para ativar notificações na linha do tempo",
-                            color = pal.muted,
-                            fontSize = 12.sp
-                        )
-                    }
-                }
-            }
-
-            if (timeline.hiddenPastCount > 0) {
-                item(key = "past:more") {
-                    val plural = if (timeline.hiddenPastCount > 1) "anteriores" else "anterior"
-                    Text(
-                        text = "+${timeline.hiddenPastCount} $plural",
-                        color = pal.dim,
-                        fontFamily = pal.primaryFont,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(vertical = 4.dp)
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalEdgeFade(enabled = settings.timelineEdgeFade)
+            ) {
+                if (settings.dayTapMode == DayTapMode.FILTRAR && selectedDayKey != todayKey) {
+                    val selectedMs = parseDayKeyOrDefault(selectedDayKey, todayStartMs)
+                    val offsetDays = ((selectedMs - todayStartMs) / 86_400_000L).toInt()
+                    val dayEntries = buildSingleDayEntries(
+                        dayKey = selectedDayKey,
+                        nowMs = data.nowMs,
+                        settings = settings,
+                        events = data.events,
+                        alarm = data.alarm
                     )
-                }
-            }
-
-            items(timeline.pastEntries, key = { it.id }) { entry ->
-                val expanded = expandedNotifId == entry.id
-                SwipeDismissWrapper(
-                    enabled = entry.notif?.dismissible == true,
-                    onDismiss = {
-                        entry.notifItems.forEach { actions.onDismissNotif(it) }
+                    item(key = "filter:hdr") {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = formatDaySectionHeader(selectedMs, offsetDays, if (settings.weatherMode != WeatherMode.AVISOS) data.weather else null),
+                                color = pal.accent,
+                                fontFamily = pal.timeFont,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(1.dp)
+                                    .background(pal.accent.copy(alpha = 0.45f))
+                            )
+                        }
                     }
-                ) {
-                    Column {
-                        TimelineEntryRow(
-                            entry = entry,
-                            style = settings.tlStyle,
-                            padDp = settings.density.padDp,
-                            pal = pal,
-                            dimPast = !expanded,
-                            onClick = {
-                                expandedNotifId = if (expanded) null else entry.id
+                    if (dayEntries.isEmpty()) {
+                        item(key = "filter:empty") {
+                            Text(
+                                text = "Sem compromissos neste dia.",
+                                color = pal.dim,
+                                fontFamily = pal.primaryFont,
+                                fontSize = 13.sp,
+                                modifier = Modifier.padding(vertical = 8.dp)
+                            )
+                        }
+                    } else {
+                        items(dayEntries, key = { it.id }) { entry ->
+                            TimelineEntryRow(
+                                entry = entry,
+                                style = settings.tlStyle,
+                                padDp = settings.density.padDp,
+                                pal = pal,
+                                dimPast = false,
+                                onClick = {
+                                    when (entry.kind) {
+                                        Kind.EVENT -> actions.onOpenCalendar(entry.event)
+                                        Kind.ALARM -> actions.onOpenClock()
+                                        else -> {}
+                                    }
+                                }
+                            )
+                        }
+                    }
+                } else {
+                    if (data.updateVersion != null) {
+                        item(key = "update") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 8.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(pal.cardBg)
+                                    .border(1.dp, pal.line, RoundedCornerShape(10.dp))
+                                    .clickable { actions.onOpenUpdate() }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = data.updateProgress?.let { p ->
+                                        "Baixando Linha ${data.updateVersion}… ${(p * 100).toInt()}%"
+                                    } ?: "Linha ${data.updateVersion} disponível · toque para atualizar",
+                                    color = pal.accent,
+                                    fontSize = 12.sp
+                                )
                             }
-                        )
-                        AnimatedVisibility(visible = expanded && entry.notif != null) {
-                            entry.notif?.let { notif ->
-                                NotifExpandedActions(
-                                    notif = notif,
-                                    allItems = entry.notifItems,
-                                    pal = pal,
-                                    onOpen = {
-                                        try {
-                                            notif.contentIntent?.send()
-                                        } catch (_: PendingIntent.CanceledException) {
+                        }
+                    }
+
+                    if (!data.hasNotifAccess) {
+                        item(key = "perm:notif") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 8.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(pal.cardBg)
+                                    .border(1.dp, pal.line, RoundedCornerShape(10.dp))
+                                    .clickable { actions.onOpenNotifPermission() }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = "Toque aqui para ativar notificações na linha do tempo",
+                                    color = pal.muted,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
+
+                    if (timeline.hiddenPastCount > 0) {
+                        item(key = "past:more") {
+                            val plural = if (timeline.hiddenPastCount > 1) "anteriores" else "anterior"
+                            val label = if (showHiddenPast) {
+                                "▴ ocultar ${timeline.hiddenPastCount} $plural"
+                            } else {
+                                "+${timeline.hiddenPastCount} $plural"
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .padding(vertical = 4.dp)
+                                    .pressSpringGesture()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (showHiddenPast) pal.cardBg else Color.Transparent)
+                                    .border(1.dp, if (showHiddenPast) pal.line else Color.Transparent, RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        haptic(HapticKind.TICK)
+                                        showHiddenPast = !showHiddenPast
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (showHiddenPast) pal.accent else pal.muted,
+                                    fontFamily = pal.timeFont,
+                                    fontSize = 11.5.sp
+                                )
+                            }
+                        }
+
+                        if (showHiddenPast) {
+                            items(timeline.hiddenPastEntries, key = { "old:${it.id}" }) { entry ->
+                                val expanded = expandedNotifId == entry.id
+                                Box(modifier = Modifier.animateItem()) {
+                                    SwipeDismissWrapper(
+                                        enabled = entry.notif != null,
+                                        canDelete = entry.notif?.dismissible == true,
+                                        rightDeletes = settings.swipeRightDeletes,
+                                        pal = pal,
+                                        haptic = haptic,
+                                        onDelete = {
+                                            entry.notifItems.forEach { actions.onDismissNotif(it) }
+                                        },
+                                        onArchive = {
+                                            entry.notifItems.forEach { actions.onArchiveNotif(it) }
                                         }
-                                        expandedNotifId = null
-                                    },
-                                    onReply = { act, replyText ->
-                                        actions.onReplyNotif(notif, act, replyText)
-                                        expandedNotifId = null
-                                    },
-                                    onMute = {
-                                        actions.onMuteApp(notif.packageName)
-                                        expandedNotifId = null
-                                    },
-                                    onDismiss = {
-                                        entry.notifItems.forEach { actions.onDismissNotif(it) }
-                                        expandedNotifId = null
+                                    ) {
+                                        Column {
+                                            TimelineEntryRow(
+                                                entry = entry,
+                                                style = settings.tlStyle,
+                                                padDp = settings.density.padDp,
+                                                pal = pal,
+                                                dimPast = !expanded,
+                                                onClick = {
+                                                    expandedNotifId = if (expanded) null else entry.id
+                                                }
+                                            )
+                                            AnimatedVisibility(visible = expanded && entry.notif != null) {
+                                                entry.notif?.let { notif ->
+                                                    NotifExpandedActions(
+                                                        notif = notif,
+                                                        allItems = entry.notifItems,
+                                                        pal = pal,
+                                                        onOpen = {
+                                                            dev.javaijafoi.linha.data.NotifStore.open(context, notif)
+                                                            expandedNotifId = null
+                                                        },
+                                                        onReply = { act, replyText ->
+                                                            actions.onReplyNotif(notif, act, replyText)
+                                                            expandedNotifId = null
+                                                        },
+                                                        onMute = {
+                                                            actions.onMuteApp(notif.packageName)
+                                                            expandedNotifId = null
+                                                        },
+                                                        onDismiss = {
+                                                            entry.notifItems.forEach { actions.onDismissNotif(it) }
+                                                            expandedNotifId = null
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    items(timeline.pastEntries, key = { it.id }) { entry ->
+                        val expanded = expandedNotifId == entry.id
+                        Box(modifier = Modifier.animateItem()) {
+                            SwipeDismissWrapper(
+                                enabled = entry.notif != null,
+                                canDelete = entry.notif?.dismissible == true,
+                                rightDeletes = settings.swipeRightDeletes,
+                                pal = pal,
+                                haptic = haptic,
+                                onDelete = {
+                                    entry.notifItems.forEach { actions.onDismissNotif(it) }
+                                },
+                                onArchive = {
+                                    entry.notifItems.forEach { actions.onArchiveNotif(it) }
+                                }
+                            ) {
+                                Column {
+                                    TimelineEntryRow(
+                                        entry = entry,
+                                        style = settings.tlStyle,
+                                        padDp = settings.density.padDp,
+                                        pal = pal,
+                                        dimPast = !expanded,
+                                        onClick = {
+                                            expandedNotifId = if (expanded) null else entry.id
+                                        }
+                                    )
+                                    AnimatedVisibility(visible = expanded && entry.notif != null) {
+                                        entry.notif?.let { notif ->
+                                            NotifExpandedActions(
+                                                notif = notif,
+                                                allItems = entry.notifItems,
+                                                pal = pal,
+                                                onOpen = {
+                                                    dev.javaijafoi.linha.data.NotifStore.open(context, notif)
+                                                    expandedNotifId = null
+                                                },
+                                                onReply = { act, replyText ->
+                                                    actions.onReplyNotif(notif, act, replyText)
+                                                    expandedNotifId = null
+                                                },
+                                                onMute = {
+                                                    actions.onMuteApp(notif.packageName)
+                                                    expandedNotifId = null
+                                                },
+                                                onDismiss = {
+                                                    entry.notifItems.forEach { actions.onDismissNotif(it) }
+                                                    expandedNotifId = null
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // "agora" divider
+                    item(key = "now:line") {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp)
+                        ) {
+                            if (settings.agoraPulse) {
+                                val inf = rememberInfiniteTransition(label = "agoraPulse")
+                                val pulseScale by inf.animateFloat(
+                                    initialValue = 0.85f,
+                                    targetValue = 1.28f,
+                                    animationSpec = infiniteRepeatable(
+                                        animation = tween(2600),
+                                        repeatMode = RepeatMode.Reverse
+                                    ),
+                                    label = "pulseScale"
+                                )
+                                val pulseAlpha by inf.animateFloat(
+                                    initialValue = 0.55f,
+                                    targetValue = 1f,
+                                    animationSpec = infiniteRepeatable(
+                                        animation = tween(2600),
+                                        repeatMode = RepeatMode.Reverse
+                                    ),
+                                    label = "pulseAlpha"
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .graphicsLayer {
+                                            scaleX = pulseScale
+                                            scaleY = pulseScale
+                                            alpha = pulseAlpha
+                                        }
+                                        .clip(CircleShape)
+                                        .background(pal.accent)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            Text(
+                                text = "agora",
+                                color = pal.accent,
+                                fontFamily = pal.timeFont,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(1.dp)
+                                    .background(pal.accent.copy(alpha = 0.45f))
+                            )
+                        }
+                    }
+
+                    if (!data.hasCalendarPerm) {
+                        item(key = "perm:cal") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(pal.cardBg)
+                                    .border(1.dp, pal.line, RoundedCornerShape(10.dp))
+                                    .clickable { actions.onOpenCalendarPermission() }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = "Permitir acesso à agenda para ver seus compromissos",
+                                    color = pal.muted,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
+
+                    item(key = "day:$todayKey") {
+                        Spacer(Modifier.height(1.dp))
+                    }
+
+                    if (timeline.todayEntries.isEmpty()) {
+                        item(key = "today:empty") {
+                            Text(
+                                text = "Nada mais hoje.",
+                                color = pal.dim,
+                                fontFamily = pal.primaryFont,
+                                fontSize = 13.sp,
+                                modifier = Modifier.padding(vertical = 6.dp)
+                            )
+                        }
+                    } else {
+                        items(timeline.todayEntries, key = { it.id }) { entry ->
+                            TimelineEntryRow(
+                                entry = entry,
+                                style = settings.tlStyle,
+                                padDp = settings.density.padDp,
+                                pal = pal,
+                                dimPast = false,
+                                onClick = {
+                                    when (entry.kind) {
+                                        Kind.EVENT -> actions.onOpenCalendar(entry.event)
+                                        Kind.ALARM -> actions.onOpenClock()
+                                        else -> {}
+                                    }
+                                }
+                            )
+                        }
+                    }
+
+                    if (timeline.tomorrowEntries.isNotEmpty() || timeline.showTomorrowFull || pinnedDayKey == tomorrowKey) {
+                        item(key = "day:$tomorrowKey") {
+                            Text(
+                                text = timeline.tomorrowLabel,
+                                color = pal.dim,
+                                fontFamily = pal.timeFont,
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
+                            )
+                        }
+                        if (timeline.tomorrowEntries.isEmpty()) {
+                            item(key = "tomorrow:empty") {
+                                Text(
+                                    text = "Dia livre amanhã.",
+                                    color = pal.dim,
+                                    fontSize = 12.5.sp,
+                                    modifier = Modifier.padding(vertical = 4.dp)
+                                )
+                            }
+                        } else {
+                            items(timeline.tomorrowEntries, key = { it.id }) { entry ->
+                                TimelineEntryRow(
+                                    entry = entry,
+                                    style = settings.tlStyle,
+                                    padDp = settings.density.padDp,
+                                    pal = pal,
+                                    dimPast = false,
+                                    onClick = {
+                                        when (entry.kind) {
+                                            Kind.EVENT -> actions.onOpenCalendar(entry.event)
+                                            Kind.ALARM -> actions.onOpenClock()
+                                            else -> {}
+                                        }
                                     }
                                 )
                             }
                         }
                     }
-                }
-            }
 
-            // "agora" divider
-            item(key = "now:line") {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 6.dp)
-                ) {
-                    Text(
-                        text = "agora",
-                        color = pal.accent,
-                        fontFamily = pal.timeFont,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(1.dp)
-                            .background(pal.accent.copy(alpha = 0.45f))
-                    )
-                }
-            }
-
-            if (!data.hasCalendarPerm) {
-                item(key = "perm:cal") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(pal.cardBg)
-                            .border(1.dp, pal.line, RoundedCornerShape(10.dp))
-                            .clickable { actions.onOpenCalendarPermission() }
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                    ) {
-                        Text(
-                            text = "Permitir acesso à agenda para ver seus compromissos",
-                            color = pal.muted,
-                            fontSize = 12.sp
-                        )
-                    }
-                }
-            }
-
-            if (timeline.todayEntries.isEmpty()) {
-                item(key = "today:empty") {
-                    Text(
-                        text = "Nada mais hoje.",
-                        color = pal.dim,
-                        fontFamily = pal.primaryFont,
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(vertical = 6.dp)
-                    )
-                }
-            } else {
-                items(timeline.todayEntries, key = { it.id }) { entry ->
-                    TimelineEntryRow(
-                        entry = entry,
-                        style = settings.tlStyle,
-                        padDp = settings.density.padDp,
-                        pal = pal,
-                        dimPast = false,
-                        onClick = {
-                            when (entry.kind) {
-                                Kind.EVENT -> actions.onOpenCalendar()
-                                Kind.ALARM -> actions.onOpenClock()
-                                else -> {}
+                    timeline.futureDays.forEach { sec ->
+                        item(key = "day:${sec.dayKey}") {
+                            Text(
+                                text = sec.headerLabel,
+                                color = pal.dim,
+                                fontFamily = pal.timeFont,
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(top = 14.dp, bottom = 4.dp)
+                            )
+                        }
+                        if (sec.entries.isEmpty()) {
+                            item(key = "empty:${sec.dayKey}") {
+                                Text(
+                                    text = "Sem compromissos neste dia.",
+                                    color = pal.dim,
+                                    fontSize = 12.5.sp,
+                                    modifier = Modifier.padding(vertical = 4.dp)
+                                )
+                            }
+                        } else {
+                            items(sec.entries, key = { it.id }) { entry ->
+                                TimelineEntryRow(
+                                    entry = entry,
+                                    style = settings.tlStyle,
+                                    padDp = settings.density.padDp,
+                                    pal = pal,
+                                    dimPast = false,
+                                    onClick = { actions.onOpenCalendar(entry.event) }
+                                )
                             }
                         }
-                    )
+                    }
+
+                    item(key = "scroll:footer") {
+                        Text(
+                            text = if (data.loadedDays >= data.maxDays) {
+                                "fim dos próximos ${data.maxDays} dias"
+                            } else {
+                                "mostrando ${data.loadedDays} dias · role para carregar mais"
+                            },
+                            color = pal.dim,
+                            fontFamily = pal.timeFont,
+                            fontSize = 11.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 16.dp, bottom = 28.dp)
+                        )
+                    }
                 }
             }
 
-            if (timeline.tomorrowEntries.isNotEmpty() || timeline.showTomorrowFull) {
-                item(key = "tomorrow:hdr") {
-                    Text(
-                        text = timeline.tomorrowLabel,
-                        color = pal.dim,
-                        fontFamily = pal.timeFont,
-                        fontSize = 11.sp,
-                        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
-                    )
-                }
-                if (timeline.tomorrowEntries.isEmpty()) {
-                    item(key = "tomorrow:empty") {
-                        Text(
-                            text = "Dia livre amanhã.",
-                            color = pal.dim,
-                            fontSize = 12.5.sp,
-                            modifier = Modifier.padding(vertical = 4.dp)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(bottom = 10.dp)
+            ) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showBackToNow,
+                    enter = fadeIn(tween(180)) +
+                        slideInVertically(spring(dampingRatio = 0.72f, stiffness = 450f)) { it / 2 } +
+                        scaleIn(initialScale = 0.9f),
+                    exit = fadeOut(tween(140)) +
+                        slideOutVertically { it / 2 } +
+                        scaleOut(targetScale = 0.9f)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier
+                            .pressSpringGesture()
+                            .clip(RoundedCornerShape(50))
+                            .background(Color(0xFF141519))
+                            .border(1.dp, pal.accent.copy(alpha = 0.55f), RoundedCornerShape(50))
+                            .clickable { backToNow() }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowUpward,
+                            contentDescription = "Voltar ao agora",
+                            tint = pal.accent,
+                            modifier = Modifier.size(14.dp)
                         )
-                    }
-                } else {
-                    items(timeline.tomorrowEntries, key = { it.id }) { entry ->
-                        TimelineEntryRow(
-                            entry = entry,
-                            style = settings.tlStyle,
-                            padDp = settings.density.padDp,
-                            pal = pal,
-                            dimPast = false,
-                            onClick = {
-                                when (entry.kind) {
-                                    Kind.EVENT -> actions.onOpenCalendar()
-                                    Kind.ALARM -> actions.onOpenClock()
-                                    else -> {}
-                                }
-                            }
+                        Text(
+                            text = "agora",
+                            color = pal.accent,
+                            fontFamily = pal.timeFont,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
                         )
                     }
                 }
             }
         }
+        } else {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) { weekend() }
+        }
 
+        if (weekend != null && settings.weekendFooter == dev.javaijafoi.linha.data.WeekendFooter.CANTO) {
+            // Modo fim de semana, rodapé mínimo: só os ícones pequenininhos no canto e uma alça;
+            // deslizar para cima (ou tocar na alça) abre a gaveta.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pointerInput(settings.homeSwipeUp, blockGestures) {
+                        if (blockGestures) return@pointerInput
+                        var dy = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = { dy = 0f },
+                            onVerticalDrag = { _, dragAmount -> dy += dragAmount },
+                            onDragEnd = {
+                                if (dy < -40f) actions.onHomeGesture(settings.homeSwipeUp)
+                            }
+                        )
+                    }
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (data.dock.isNotEmpty()) {
+                        Row(
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                        ) {
+                            data.dock.take(5).forEach { item ->
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            when (item) {
+                                                is DockEntry.App -> actions.onLaunchApp(item.app)
+                                                is DockEntry.Person -> actions.onOpenContact(item.contact)
+                                            }
+                                        }
+                                ) {
+                                    when (item) {
+                                        is DockEntry.Person -> ContactAvatar(item.contact, pal, 20.dp)
+                                        is DockEntry.App -> AppIcon(item.app, pal, 20.dp, CircleShape)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(24.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { actions.onOpenDrawer() }
+                    ) {
+                        Box(
+                            Modifier
+                                .width(34.dp)
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(pal.line)
+                        )
+                    }
+                }
+            }
+        } else {
         // Optional footer favorites (default is NENHUM)
-        if (settings.favMode != FavMode.NENHUM && data.favoriteApps.isNotEmpty()) {
+        if (settings.favMode != FavMode.NENHUM && data.dock.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))
             when (settings.favMode) {
                 FavMode.NOMES -> {
@@ -476,9 +1134,9 @@ fun HomeScreen(
                             .padding(vertical = 6.dp, horizontal = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        data.favoriteApps.take(3).forEach { app ->
+                        data.dock.take(3).forEach { item ->
                             Text(
-                                text = app.label,
+                                text = item.label,
                                 color = pal.ink,
                                 fontFamily = pal.primaryFont,
                                 fontSize = 14.sp,
@@ -486,7 +1144,12 @@ fun HomeScreen(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
-                                    .clickable { actions.onLaunchApp(app) }
+                                    .clickable {
+                                        when (item) {
+                                            is DockEntry.App -> actions.onLaunchApp(item.app)
+                                            is DockEntry.Person -> actions.onOpenContact(item.contact)
+                                        }
+                                    }
                                     .padding(horizontal = 6.dp, vertical = 4.dp)
                             )
                         }
@@ -499,19 +1162,24 @@ fun HomeScreen(
                             .padding(vertical = 6.dp, horizontal = 8.dp),
                         horizontalArrangement = Arrangement.SpaceAround
                     ) {
-                        data.favoriteApps.take(4).forEach { app ->
+                        data.dock.take(5).forEach { item ->
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .size(40.dp)
                                     .clip(CircleShape)
-                                    .clickable { actions.onLaunchApp(app) }
+                                    .clickable {
+                                        when (item) {
+                                            is DockEntry.App -> actions.onLaunchApp(item.app)
+                                            is DockEntry.Person -> actions.onOpenContact(item.contact)
+                                        }
+                                    }
                             ) {
-                                val bmp = app.icon
-                                if (bmp != null) {
-                                    Image(bitmap = bmp, contentDescription = app.label, modifier = Modifier.size(30.dp).clip(CircleShape))
-                                } else {
-                                    Text(app.label.take(1), color = pal.ink, fontSize = 15.sp)
+                                when (item) {
+                                    is DockEntry.Person -> ContactAvatar(item.contact, pal, 30.dp)
+                                    is DockEntry.App -> {
+                                        AppIcon(item.app, pal, 30.dp, CircleShape)
+                                    }
                                 }
                             }
                         }
@@ -573,6 +1241,7 @@ fun HomeScreen(
                 )
             }
         }
+        }
     }
 }
 
@@ -582,21 +1251,33 @@ private fun HomeHeader(
     nowMs: Long,
     weather: Weather?,
     pal: Pal,
+    monthExpanded: Boolean,
     onOpenClock: () -> Unit,
-    onOpenCalendar: () -> Unit,
-    onOpenSettings: () -> Unit
+    onToggleMonth: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenDiscover: (() -> Unit)? = null
 ) {
     val timeStr = formatHHmm(nowMs)
     val dateStr = formatShortDate(nowMs)
     val showWeatherInHeader = settings.weatherMode != WeatherMode.AVISOS && weather != null
+    val chevron = if (monthExpanded) " ▴" else " ▾"
     val rightText = buildAnnotatedString {
         append(dateStr)
+        append(chevron)
         if (showWeatherInHeader && weather != null) {
             append("\n")
             withStyle(SpanStyle(color = pal.ink, fontWeight = FontWeight.Medium)) {
                 append("${weather.tempC}° ")
             }
             append(weather.desc)
+            append("\n")
+            withStyle(SpanStyle(color = pal.dim, fontSize = 10.5.sp)) {
+                append(weather.cityLabel)
+                // Previsão antiga (sem internet): mostra de quando é, para não enganar.
+                if (weather.fetchedMs > 0L && nowMs - weather.fetchedMs > 60 * 60_000L) {
+                    append(" · de ${formatHHmm(weather.fetchedMs)}")
+                }
+            }
         }
     }
     val clockWeight = when {
@@ -632,18 +1313,35 @@ private fun HomeHeader(
                     fontSize = 12.5.sp,
                     lineHeight = 17.sp,
                     textAlign = txtAlign,
-                    modifier = Modifier.clickable { onOpenCalendar() }
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onToggleMonth() }
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
                 )
             }
-            Icon(
-                imageVector = Icons.Rounded.Settings,
-                contentDescription = "Ajustes",
-                tint = pal.dim.copy(alpha = 0.7f),
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .size(20.dp)
-                    .clickable { onOpenSettings() }
-            )
+            Row(
+                modifier = Modifier.align(Alignment.TopEnd),
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                if (onOpenDiscover != null) {
+                    Icon(
+                        imageVector = Icons.Rounded.Explore,
+                        contentDescription = "Google Discover",
+                        tint = pal.dim.copy(alpha = 0.7f),
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clickable { onOpenDiscover() }
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Rounded.Settings,
+                    contentDescription = "Ajustes",
+                    tint = pal.dim.copy(alpha = 0.7f),
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clickable { onOpenSettings() }
+                )
+            }
         }
     } else {
         Row(
@@ -668,8 +1366,22 @@ private fun HomeHeader(
                     fontSize = 12.5.sp,
                     lineHeight = 17.sp,
                     textAlign = TextAlign.End,
-                    modifier = Modifier.clickable { onOpenCalendar() }
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onToggleMonth() }
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
                 )
+                if (onOpenDiscover != null) {
+                    Icon(
+                        imageVector = Icons.Rounded.Explore,
+                        contentDescription = "Google Discover",
+                        tint = pal.dim.copy(alpha = 0.7f),
+                        modifier = Modifier
+                            .padding(top = 2.dp)
+                            .size(18.dp)
+                            .clickable { onOpenDiscover() }
+                    )
+                }
                 Icon(
                     imageVector = Icons.Rounded.Settings,
                     contentDescription = "Ajustes",
@@ -684,34 +1396,145 @@ private fun HomeHeader(
     }
 }
 
+private fun findTimelineDayIndex(
+    targetKey: String,
+    todayKey: String,
+    tomorrowKey: String,
+    data: HomeData,
+    timeline: TimelineModel
+): Int? {
+    var idx = 0
+    if (data.updateVersion != null) idx++
+    if (!data.hasNotifAccess) idx++
+    if (timeline.hiddenPastCount > 0) idx++
+    idx += timeline.pastEntries.size
+    idx++ // "now:line"
+    if (!data.hasCalendarPerm) idx++
+
+    if (targetKey == todayKey) return idx
+    idx++ // "day:$todayKey"
+    idx += maxOf(1, timeline.todayEntries.size)
+
+    val hasTomorrow = timeline.tomorrowEntries.isNotEmpty() || timeline.showTomorrowFull
+    if (targetKey == tomorrowKey && hasTomorrow) return idx
+    if (hasTomorrow) {
+        idx++ // "day:$tomorrowKey"
+        idx += maxOf(1, timeline.tomorrowEntries.size)
+    }
+
+    for (sec in timeline.futureDays) {
+        if (sec.dayKey >= targetKey) return idx
+        idx++ // "day:${sec.dayKey}"
+        idx += maxOf(1, sec.entries.size)
+    }
+    return null
+}
+
+/**
+ * Deslizar uma notificação: um lado apaga (some também da barra do celular), o outro arquiva
+ * (some só do Linha). Qual lado faz o quê vem dos Ajustes. Notificação que não dá para apagar
+ * (serviço fixo) arquiva nos dois lados.
+ */
 @Composable
 private fun SwipeDismissWrapper(
     enabled: Boolean,
-    onDismiss: () -> Unit,
+    canDelete: Boolean,
+    rightDeletes: Boolean,
+    pal: Pal,
+    haptic: (HapticKind) -> Unit,
+    onDelete: () -> Unit,
+    onArchive: () -> Unit,
     content: @Composable () -> Unit
 ) {
-    var dx by remember { mutableFloatStateOf(0f) }
+    val scope = rememberCoroutineScope()
+    val offsetX = remember { Animatable(0f) }
+    var crossedThreshold by remember { mutableStateOf(false) }
+    val threshold = 110f
+
+    fun actionFor(dx: Float): Boolean /* true = apagar */ {
+        val towardRight = dx > 0f
+        val deletes = if (rightDeletes) towardRight else !towardRight
+        return deletes && canDelete
+    }
+
     Box(
         modifier = if (enabled) {
-            Modifier.pointerInput(Unit) {
+            Modifier.pointerInput(canDelete, rightDeletes) {
                 detectHorizontalDragGestures(
-                    onDragStart = { dx = 0f },
+                    onDragStart = { crossedThreshold = false },
                     onHorizontalDrag = { change, dragAmount ->
                         change.consume()
-                        dx += dragAmount
+                        val next = offsetX.value + dragAmount
+                        scope.launch { offsetX.snapTo(next) }
+                        val nowCrossed = kotlin.math.abs(next) >= threshold
+                        if (nowCrossed != crossedThreshold) {
+                            crossedThreshold = nowCrossed
+                            if (nowCrossed) haptic(HapticKind.TICK)
+                        }
                     },
                     onDragEnd = {
-                        if (dx < -110f) onDismiss()
-                        dx = 0f
+                        scope.launch {
+                            val dx = offsetX.value
+                            if (kotlin.math.abs(dx) >= threshold) {
+                                haptic(HapticKind.CONFIRM)
+                                offsetX.animateTo(if (dx > 0) 420f else -420f, tween(160))
+                                if (actionFor(dx)) onDelete() else onArchive()
+                            } else {
+                                offsetX.animateTo(0f, spring(dampingRatio = 0.62f, stiffness = 420f))
+                            }
+                            crossedThreshold = false
+                        }
                     },
-                    onDragCancel = { dx = 0f }
+                    onDragCancel = {
+                        scope.launch {
+                            offsetX.animateTo(0f, spring(dampingRatio = 0.62f, stiffness = 420f))
+                            crossedThreshold = false
+                        }
+                    }
                 )
             }
         } else {
             Modifier
         }
     ) {
-        content()
+        val dx = offsetX.value
+        val progress = (kotlin.math.abs(dx) / threshold).coerceIn(0f, 1f)
+        if (enabled && progress > 0.02f) {
+            Box(
+                // O rótulo aparece no lado que a linha vai descobrindo.
+                contentAlignment = if (dx > 0) Alignment.CenterStart else Alignment.CenterEnd,
+                modifier = Modifier
+                    .matchParentSize()
+                    .padding(horizontal = 8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .alpha(progress)
+                        .clip(RoundedCornerShape(8.dp))
+                        .border(
+                            1.dp,
+                            if (crossedThreshold) pal.accent else pal.line,
+                            RoundedCornerShape(8.dp)
+                        )
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = if (actionFor(dx)) "apagar" else "arquivar",
+                        color = if (crossedThreshold) pal.accent else pal.muted,
+                        fontFamily = pal.timeFont,
+                        fontSize = 10.5.sp
+                    )
+                }
+            }
+        }
+        Box(
+            modifier = Modifier.graphicsLayer {
+                translationX = offsetX.value
+                alpha = (1f - (kotlin.math.abs(offsetX.value) / 280f)).coerceIn(0.35f, 1f)
+            }
+        ) {
+            content()
+        }
     }
 }
 
@@ -877,6 +1700,31 @@ private fun EntryTitleRow(entry: Entry, titleColor: Color, pal: Pal) {
                 Text("${entry.count}", color = pal.ink, fontSize = 10.sp)
             }
         }
+        // Reunião com link: botão "Entrar" de 10 min antes até o fim.
+        val ev = entry.event
+        val url = ev?.meetingUrl
+        val now = System.currentTimeMillis()
+        if (ev != null && url != null && now >= ev.startMs - 10 * 60_000L && now < ev.endMs) {
+            val ctx = LocalContext.current
+            Spacer(Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(pal.accent)
+                    .clickable {
+                        try {
+                            ctx.startActivity(
+                                android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        } catch (_: Throwable) {
+                        }
+                    }
+                    .padding(horizontal = 9.dp, vertical = 3.dp)
+            ) {
+                Text("Entrar", color = Color.Black, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }
 
@@ -951,9 +1799,7 @@ private fun NotifExpandedActions(
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (notif.contentIntent != null) {
-                ActionPill("Abrir", pal.ink, pal, onOpen)
-            }
+            ActionPill("Abrir", pal.ink, pal, onOpen)
             ActionPill("Silenciar", pal.muted, pal, onMute)
             if (notif.dismissible) {
                 ActionPill("Dispensar", pal.muted, pal, onDismiss)

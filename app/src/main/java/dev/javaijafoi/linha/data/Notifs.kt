@@ -1,6 +1,5 @@
 package dev.javaijafoi.linha.data
 
-import android.accessibilityservice.AccessibilityService
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.RemoteInput
@@ -11,7 +10,6 @@ import android.os.Bundle
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import android.view.accessibility.AccessibilityEvent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,7 +29,8 @@ data class NotifItem(
     val postTimeMs: Long,
     val contentIntent: PendingIntent?,
     val actions: List<NotifAction>,
-    val dismissible: Boolean
+    val dismissible: Boolean,
+    val autoCancel: Boolean = false
 )
 
 object NotifStore {
@@ -40,9 +39,6 @@ object NotifStore {
 
     @Volatile
     private var listenerRef: NotifListener? = null
-
-    @Volatile
-    private var lockRef: LockService? = null
 
     fun attachListener(service: NotifListener) {
         listenerRef = service
@@ -55,13 +51,46 @@ object NotifStore {
         }
     }
 
+    /** Liga/desliga o filtro de notificações fixas (serviços do sistema, "em execução"). */
+    @Volatile
+    var hideOngoing: Boolean = true
+        set(value) {
+            if (field != value) {
+                field = value
+                refreshFromListener()
+            }
+        }
+
+    // Arquivadas: somem do Linha mas ficam na barra do celular. Guardadas até a notificação sumir.
+    private var prefs: android.content.SharedPreferences? = null
+    private val archived = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    fun init(context: Context) {
+        prefs = context.getSharedPreferences("linha_notifs", Context.MODE_PRIVATE)
+        archived.clear()
+        archived.addAll(prefs?.getStringSet("archived", emptySet()).orEmpty())
+    }
+
+    private fun saveArchived() {
+        prefs?.edit()?.putStringSet("archived", HashSet(archived))?.apply()
+    }
+
+    fun archive(key: String) {
+        archived.add(key)
+        saveArchived()
+        _notifs.value = _notifs.value.filterNot { it.key == key }
+    }
+
     fun refreshFromListener() {
         val service = listenerRef ?: return
         try {
             val active = service.activeNotifications ?: return
             val myPkg = service.packageName
             val pm = service.packageManager
-            val parsed = active.mapNotNull { sbn -> toItem(sbn, myPkg, pm) }
+            val activeKeys = active.map { it.key }.toSet()
+            if (archived.retainAll(activeKeys)) saveArchived()
+            val parsed = active.filter { it.key !in archived }
+                .mapNotNull { sbn -> toItem(sbn, myPkg, pm, hideOngoing) }
                 .sortedBy { it.postTimeMs }
             _notifs.value = parsed
         } catch (_: Throwable) {
@@ -76,6 +105,57 @@ object NotifStore {
         _notifs.value = _notifs.value.filterNot { it.key == key }
     }
 
+    /**
+     * Opções para disparar o PendingIntent de outro app. No Android 14+ quem dispara precisa
+     * emprestar a permissão de abrir tela; sem isso o sistema bloqueia em silêncio
+     * (o Teams, o Claude etc. não abriam).
+     */
+    private fun launchOptions(): Bundle? {
+        return try {
+            val opts = android.app.ActivityOptions.makeBasic()
+            if (android.os.Build.VERSION.SDK_INT >= 34) {
+                opts.setPendingIntentBackgroundActivityStartMode(
+                    android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                )
+            }
+            opts.toBundle()
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun sendWithOptions(context: Context, pi: PendingIntent, fillIn: Intent? = null) {
+        pi.send(context, 0, fillIn, null, null, null, launchOptions())
+    }
+
+    /** Abre a notificação; se não der, abre o app que a mandou. */
+    fun open(context: Context, item: NotifItem): Boolean {
+        val pi = item.contentIntent
+        var opened = false
+        if (pi != null) {
+            try {
+                sendWithOptions(context, pi)
+                // Se o intent não for uma tela (broadcast/serviço), abre também o app.
+                opened = android.os.Build.VERSION.SDK_INT < 31 || pi.isActivity
+            } catch (_: Throwable) {
+            }
+        }
+        if (!opened) {
+            opened = try {
+                val launch = context.packageManager.getLaunchIntentForPackage(item.packageName)
+                if (launch != null) {
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(launch)
+                    true
+                } else false
+            } catch (_: Throwable) {
+                false
+            }
+        }
+        if (opened && item.autoCancel) dismiss(item.key)
+        return opened
+    }
+
     fun reply(context: Context, action: NotifAction, replyText: String): Boolean {
         val remote = action.remoteInput ?: return false
         return try {
@@ -84,26 +164,8 @@ object NotifStore {
                 putCharSequence(remote.resultKey, replyText)
             }
             RemoteInput.addResultsToIntent(arrayOf(remote), intent, bundle)
-            action.intent.send(context, 0, intent)
+            sendWithOptions(context, action.intent, intent)
             true
-        } catch (_: Throwable) {
-            false
-        }
-    }
-
-    fun attachLockService(service: LockService) {
-        lockRef = service
-    }
-
-    fun detachLockService(service: LockService) {
-        if (lockRef === service) {
-            lockRef = null
-        }
-    }
-
-    fun lockScreenNow(): Boolean {
-        return try {
-            lockRef?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN) == true
         } catch (_: Throwable) {
             false
         }
@@ -111,12 +173,6 @@ object NotifStore {
 
     @Suppress("WrongConstant")
     fun expandNotificationShade(context: Context): Boolean {
-        try {
-            if (lockRef?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS) == true) {
-                return true
-            }
-        } catch (_: Throwable) {
-        }
         return try {
             val sbService = context.getSystemService("statusbar") ?: return false
             val cls = Class.forName("android.app.StatusBarManager")
@@ -135,25 +191,23 @@ object NotifStore {
         return flat.split(':').any { it.equals(expected, ignoreCase = true) || it.equals(shortName, ignoreCase = true) }
     }
 
-    fun isLockServiceEnabled(context: Context): Boolean {
-        val enabled = Settings.Secure.getInt(context.contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0) == 1
-        if (!enabled) return false
-        val flat = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
-            ?: return false
-        val expected = ComponentName(context, LockService::class.java).flattenToString()
-        val shortName = ComponentName(context, LockService::class.java).flattenToShortString()
-        return flat.split(':').any { it.equals(expected, ignoreCase = true) || it.equals(shortName, ignoreCase = true) }
-    }
-
     private fun toItem(
         sbn: StatusBarNotification,
         myPkg: String,
-        pm: android.content.pm.PackageManager
+        pm: android.content.pm.PackageManager,
+        hideOngoing: Boolean
     ): NotifItem? {
         if (sbn.packageName == myPkg) return null
         val n = sbn.notification ?: return null
         if ((n.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return null
-        if ((n.flags and Notification.FLAG_ONGOING_EVENT) != 0) return null
+        // Notificações que não dá para dispensar: serviços em primeiro plano e avisos fixos
+        // do sistema (ex.: HyperOS "Serviços de interconectividade ... está em execução").
+        if (hideOngoing) {
+            if ((n.flags and Notification.FLAG_ONGOING_EVENT) != 0) return null
+            if (sbn.isOngoing || !sbn.isClearable) return null
+            if ((n.flags and (Notification.FLAG_FOREGROUND_SERVICE or Notification.FLAG_NO_CLEAR)) != 0) return null
+            if (n.category == Notification.CATEGORY_SERVICE) return null
+        }
 
         val extras = n.extras ?: Bundle.EMPTY
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
@@ -189,7 +243,8 @@ object NotifStore {
             postTimeMs = sbn.postTime,
             contentIntent = n.contentIntent,
             actions = actions,
-            dismissible = sbn.isClearable
+            dismissible = sbn.isClearable,
+            autoCancel = (n.flags and Notification.FLAG_AUTO_CANCEL) != 0
         )
     }
 }
@@ -211,24 +266,5 @@ class NotifListener : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         NotifStore.refreshFromListener()
-    }
-}
-
-class LockService : AccessibilityService() {
-    override fun onServiceConnected() {
-        super.onServiceConnected()
-        NotifStore.attachLockService(this)
-    }
-
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Not used; service only performs lock screen action on explicit user double-tap.
-    }
-
-    override fun onInterrupt() {
-    }
-
-    override fun onDestroy() {
-        NotifStore.detachLockService(this)
-        super.onDestroy()
     }
 }

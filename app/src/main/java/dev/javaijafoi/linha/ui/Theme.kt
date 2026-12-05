@@ -2,7 +2,10 @@ package dev.javaijafoi.linha.ui
 
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import dev.javaijafoi.linha.R
 import dev.javaijafoi.linha.data.Bg
 import dev.javaijafoi.linha.data.FontChoice
 import dev.javaijafoi.linha.data.LauncherSettings
@@ -26,6 +29,13 @@ data class Pal(
         get() = Brush.verticalGradient(listOf(bgTop, bgBottom, Color.Black))
 }
 
+// Fontes empacotadas no app (variáveis: um arquivo cobre os pesos usados).
+private fun family(res: Int) = FontFamily(listOf(300, 400, 500, 600).map { Font(res, FontWeight(it)) })
+val InterFamily = family(R.font.inter)
+val GroteskFamily = family(R.font.space_grotesk)
+val MonoFamily = family(R.font.jetbrains_mono)
+val SerifFamily = family(R.font.newsreader)
+
 fun paletteFor(settings: LauncherSettings): Pal {
     val accent = Color(settings.accent.hex)
     val (bgTop, bgBottom) = when (settings.bg) {
@@ -34,13 +44,13 @@ fun paletteFor(settings: LauncherSettings): Pal {
         Bg.NOITE -> Color(0xFF0D1626) to Color(0xFF05080D)
     }
     val primaryFont = when (settings.font) {
-        FontChoice.INTER -> FontFamily.SansSerif
-        FontChoice.GROTESK -> FontFamily.SansSerif
-        FontChoice.MONO -> FontFamily.Monospace
-        FontChoice.SERIFA -> FontFamily.Serif
+        FontChoice.INTER -> InterFamily
+        FontChoice.GROTESK -> GroteskFamily
+        FontChoice.MONO -> MonoFamily
+        FontChoice.SERIFA -> SerifFamily
     }
     val timeFont = when (settings.timeFont) {
-        TimeFont.MONO -> FontFamily.Monospace
+        TimeFont.MONO -> MonoFamily
         TimeFont.IGUAL -> primaryFont
     }
     return Pal(

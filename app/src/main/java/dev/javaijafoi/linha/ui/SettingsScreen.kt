@@ -1,6 +1,15 @@
 package dev.javaijafoi.linha.ui
 
+import dev.javaijafoi.linha.data.IconBg
+import dev.javaijafoi.linha.data.IconColor
+import dev.javaijafoi.linha.data.IconFallback
+import dev.javaijafoi.linha.data.IconStyle
+
 import androidx.compose.foundation.background
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +36,10 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +55,7 @@ import dev.javaijafoi.linha.data.CalEvent
 import dev.javaijafoi.linha.data.CalendarAccount
 import dev.javaijafoi.linha.data.ClockPos
 import dev.javaijafoi.linha.data.ClockSize
+import dev.javaijafoi.linha.data.DayTapMode
 import dev.javaijafoi.linha.data.Density
 import dev.javaijafoi.linha.data.DrawerFormat
 import dev.javaijafoi.linha.data.DrawerGestureAction
@@ -54,6 +68,7 @@ import dev.javaijafoi.linha.data.SearchBarMode
 import dev.javaijafoi.linha.data.TimeFont
 import dev.javaijafoi.linha.data.TlStyle
 import dev.javaijafoi.linha.data.TomorrowMode
+import dev.javaijafoi.linha.data.TopStripMode
 import dev.javaijafoi.linha.data.WeatherMode
 
 data class SettingsActions(
@@ -64,11 +79,13 @@ data class SettingsActions(
     val onOpenAppDetails: () -> Unit,
     val onRequestCalendarPerm: () -> Unit,
     val onRequestLocationPerm: () -> Unit,
-    val onOpenAccessibilitySettings: () -> Unit,
+    val onRequestContactsPerm: () -> Unit,
     val onOpenHomeSettings: () -> Unit,
+    val onLeaveDefaultHome: () -> Unit = {},
     val onOpenOutlook: () -> Unit,
     val onAddIcsFeed: (String, String) -> Unit,
     val onRemoveIcsFeed: (Long) -> Unit,
+    val onUpdateApp: () -> Unit = {},
     val onBack: () -> Unit
 )
 
@@ -82,8 +99,11 @@ fun SettingsScreen(
     hasNotifAccess: Boolean,
     hasCalendarPerm: Boolean,
     hasLocationPerm: Boolean,
-    hasLockAccess: Boolean,
-    actions: SettingsActions
+    hasContactsPerm: Boolean,
+    actions: SettingsActions,
+    contacts: List<dev.javaijafoi.linha.data.ContactEntry> = emptyList(),
+    isDefaultHome: Boolean = false,
+    updateState: dev.javaijafoi.linha.data.UpdateState = dev.javaijafoi.linha.data.UpdateState.Idle
 ) {
     val pal = paletteFor(settings)
     val bgUi = Color(0xFF121214)
@@ -163,12 +183,120 @@ fun SettingsScreen(
             }
 
             item {
+                SettingGroup("Personalização", cardUi, lineUi, pal) {
+                    // Prévia com os apps do rodapé (ou os primeiros com ícone).
+                    val byPkg = apps.associateBy { it.packageName }
+                    val sample = (settings.dockItems.filter { it.startsWith("a:") }.mapNotNull { byPkg[it.drop(2)] } +
+                        apps.filter { it.icon != null }).distinctBy { it.packageName }.take(5)
+                    if (sample.isNotEmpty()) {
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceAround,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)
+                        ) {
+                            sample.forEach { AppIcon(it, pal, 40.dp, CircleShape) }
+                        }
+                    }
+                    OptionRow("Ícones dos apps", IconStyle.entries, settings.iconStyle, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(iconStyle = v) }
+                    }
+                    if (settings.iconStyle == IconStyle.PACOTE) {
+                        val linha = LocalContext.current.applicationContext as dev.javaijafoi.linha.LinhaApp
+                        val packs by produceState<List<dev.javaijafoi.linha.data.IconPackInfo>?>(null) {
+                            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { linha.iconPacks.installedPacks() }
+                        }
+                        val list = packs
+                        if (list != null && list.isEmpty()) {
+                            Text(
+                                text = "Nenhum pacote de ícones instalado. Os gratuitos Arcticons (linha fina) e Lawnicons estão na Play Store e no F-Droid; depois de instalar, volte aqui.",
+                                color = pal.muted,
+                                fontFamily = pal.primaryFont,
+                                fontSize = 12.5.sp,
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            )
+                        } else if (list != null) {
+                            val selected = list.firstOrNull { it.packageName == settings.iconPack }
+                            OptionRow("Pacote", list, selected ?: list.first(), pal, label = { it.label }) { v ->
+                                actions.onUpdate { it.copy(iconPack = v.packageName) }
+                            }
+                            if (selected == null) {
+                                LaunchedEffect(list) { actions.onUpdate { it.copy(iconPack = list.first().packageName) } }
+                            }
+                        }
+                    }
+                    OptionRow("Cor do ícone", IconColor.entries, settings.iconColor, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(iconColor = v) }
+                    }
+                    OptionRow("Fundo do ícone", IconBg.entries, settings.iconBg, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(iconBg = v) }
+                    }
+                    OptionRow("App sem versão de uma cor", IconFallback.entries, settings.iconFallback, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(iconFallback = v) }
+                    }
+                    val withMono = apps.count { it.mono != null }
+                    Text(
+                        text = if (settings.iconStyle == IconStyle.PACOTE) "Cor e fundo valem para pacotes de uma cor (como Arcticons e Lawnicons). App que o pacote não cobre usa a versão de uma cor, um desenho parecido ou a letra. Para escolher o ícone de um app, segure o app na gaveta > Trocar ícone." else "$withMono de ${apps.size} apps trazem versão de uma cor; os outros ganham um desenho parecido ou a letra. Para escolher o ícone de um app (desenhos do Linha ou de um pacote), segure o app na gaveta > Trocar ícone.",
+                        color = pal.dim,
+                        fontFamily = pal.primaryFont,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
+                    )
+                    if (settings.iconOverrides.isNotEmpty()) {
+                        val n = settings.iconOverrides.size
+                        Text(
+                            text = "Voltar ${if (n == 1) "1 ícone trocado" else "$n ícones trocados"} à mão para o estilo geral",
+                            color = pal.accent,
+                            fontFamily = pal.primaryFont,
+                            fontSize = 14.sp,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { actions.onUpdate { it.copy(iconOverrides = emptyMap()) } }
+                                .padding(vertical = 8.dp)
+                        )
+                    }
+                }
+            }
+
+            item {
+                SettingGroup("Modo fim de semana", cardUi, lineUi, pal) {
+                    WeekendSettings(settings, nowMs, pal, actions.onUpdate)
+                }
+            }
+
+            item {
                 SettingGroup("Relógio", cardUi, lineUi, pal) {
                     OptionRow("Tamanho", ClockSize.entries, settings.clockSize, pal, label = { it.label }) { v ->
                         actions.onUpdate { it.copy(clockSize = v) }
                     }
                     OptionRow("Posição", ClockPos.entries, settings.clockPos, pal, label = { it.label }) { v ->
                         actions.onUpdate { it.copy(clockPos = v) }
+                    }
+                }
+            }
+
+            item {
+                SettingGroup("Agenda e faixa do topo", cardUi, lineUi, pal) {
+                    OptionRow("Faixa no topo", TopStripMode.entries, settings.topStripMode, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(topStripMode = v) }
+                    }
+                    OptionRow("Ao tocar um dia", DayTapMode.entries, settings.dayTapMode, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(dayTapMode = v) }
+                    }
+                    OptionRow("Recolher mês ao escolher dia", listOf(true, false), settings.autoCollapseMonth, pal, label = { if (it) "Sim" else "Não" }) { v ->
+                        actions.onUpdate { it.copy(autoCollapseMonth = v) }
+                    }
+                }
+            }
+
+            item {
+                SettingGroup("Sensação tátil e animações", cardUi, lineUi, pal) {
+                    OptionRow("Vibração sutil (hápticos)", listOf(true, false), settings.hapticsEnabled, pal, label = { if (it) "Ativa" else "Desativada" }) { v ->
+                        actions.onUpdate { it.copy(hapticsEnabled = v) }
+                    }
+                    OptionRow("Ponto vivo no \"agora\"", listOf(true, false), settings.agoraPulse, pal, label = { if (it) "Pulsando" else "Fixo" }) { v ->
+                        actions.onUpdate { it.copy(agoraPulse = v) }
+                    }
+                    OptionRow("Fade suave nas bordas da lista", listOf(true, false), settings.timelineEdgeFade, pal, label = { if (it) "Sim" else "Não" }) { v ->
+                        actions.onUpdate { it.copy(timelineEdgeFade = v) }
                     }
                 }
             }
@@ -195,6 +323,13 @@ fun SettingsScreen(
                     OptionRow("Agrupar notificações", listOf(true, false), settings.groupNotifs, pal, label = { if (it) "Por pessoa/app" else "Uma por uma" }) { v ->
                         actions.onUpdate { it.copy(groupNotifs = v) }
                     }
+                    OptionRow("Deslizar notificação", listOf(true, false), settings.swipeRightDeletes, pal, label = { if (it) "→ apaga · ← arquiva" else "← apaga · → arquiva" }) { v ->
+                        actions.onUpdate { it.copy(swipeRightDeletes = v) }
+                    }
+                    Text("Arquivar tira só do Linha; a notificação continua na barra do celular.", color = pal.dim, fontSize = 11.5.sp)
+                    OptionRow("Notificações fixas do sistema", listOf(true, false), settings.hideOngoingNotifs, pal, label = { if (it) "Esconder" else "Mostrar" }) { v ->
+                        actions.onUpdate { it.copy(hideOngoingNotifs = v) }
+                    }
                     OptionRow("Mostrar amanhã", TomorrowMode.entries, settings.tomorrowMode, pal, label = { it.label }) { v ->
                         actions.onUpdate { it.copy(tomorrowMode = v) }
                     }
@@ -203,9 +338,12 @@ fun SettingsScreen(
 
             item {
                 SettingGroup("Rodapé da home", cardUi, lineUi, pal) {
-                    OptionRow("Apps favoritos no rodapé", FavMode.entries, settings.favMode, pal, label = { it.label }) { v ->
+                    OptionRow("Rodapé", FavMode.entries, settings.favMode, pal, label = { it.label }) { v ->
                         actions.onUpdate { it.copy(favMode = v) }
                     }
+                    DockEditor(settings = settings, apps = apps, contacts = contacts, pal = pal, onChange = { items ->
+                        actions.onUpdate { it.copy(dockItems = items) }
+                    })
                     OptionRow("Busca", SearchBarMode.entries, settings.searchBarMode, pal, label = { it.label }) { v ->
                         actions.onUpdate { it.copy(searchBarMode = v) }
                     }
@@ -228,19 +366,27 @@ fun SettingsScreen(
 
             item {
                 SettingGroup("Gestos na Home", cardUi, lineUi, pal) {
-                    OptionRow("Direita → Esquerda", HomeGestureAction.entries, settings.homeSwipeLeft, pal, label = { it.label }) { v ->
+                    OptionRow("Botão do Discover no topo", listOf(true, false), settings.discoverButton, pal, label = { if (it) "Mostrar" else "Esconder" }) { v ->
+                        actions.onUpdate { it.copy(discoverButton = v) }
+                    }
+                    Text(
+                        "Para o gesto de deslizar não abrir o Discover, escolha \"Nada\" no lado que estiver com \"Google (Discover)\".",
+                        color = pal.dim,
+                        fontSize = 11.5.sp
+                    )
+                    OptionRow("Direita → Esquerda", HomeGestureAction.available, settings.homeSwipeLeft, pal, label = { it.label }) { v ->
                         actions.onUpdate { it.copy(homeSwipeLeft = v) }
                     }
-                    OptionRow("Esquerda → Direita", HomeGestureAction.entries, settings.homeSwipeRight, pal, label = { it.label }) { v ->
+                    OptionRow("Esquerda → Direita", HomeGestureAction.available, settings.homeSwipeRight, pal, label = { it.label }) { v ->
                         actions.onUpdate { it.copy(homeSwipeRight = v) }
                     }
-                    OptionRow("Para cima (rodapé/tela)", HomeGestureAction.entries, settings.homeSwipeUp, pal, label = { it.label }) { v ->
+                    OptionRow("Para cima (rodapé/tela)", HomeGestureAction.available, settings.homeSwipeUp, pal, label = { it.label }) { v ->
                         actions.onUpdate { it.copy(homeSwipeUp = v) }
                     }
-                    OptionRow("Para baixo (topo/tela)", HomeGestureAction.entries, settings.homeSwipeDown, pal, label = { it.label }) { v ->
+                    OptionRow("Para baixo (topo/tela)", HomeGestureAction.available, settings.homeSwipeDown, pal, label = { it.label }) { v ->
                         actions.onUpdate { it.copy(homeSwipeDown = v) }
                     }
-                    OptionRow("Toque duplo", HomeGestureAction.entries, settings.homeDoubleTap, pal, label = { it.label }) { v ->
+                    OptionRow("Toque duplo", HomeGestureAction.available, settings.homeDoubleTap, pal, label = { it.label }) { v ->
                         actions.onUpdate { it.copy(homeDoubleTap = v, doubleTapLock = v == HomeGestureAction.TRAVAR) }
                     }
                     if (settings.homeSwipeLeft == HomeGestureAction.NOTICIAS || settings.homeSwipeRight == HomeGestureAction.NOTICIAS) {
@@ -293,7 +439,13 @@ fun SettingsScreen(
             }
 
             item {
-                SettingGroup("Agendas exibidas", cardUi, lineUi, pal) {
+                val calCount = if (settings.calendarFilterConfigured) settings.selectedCalendarIds.size
+                else calendars.count { it.visible }
+                SettingGroup(
+                    "Agendas exibidas", cardUi, lineUi, pal,
+                    collapsible = true,
+                    summary = "$calCount ${if (calCount == 1) "marcada" else "marcadas"}"
+                ) {
                     if (!hasCalendarPerm) {
                         PermissionRow("Permissão de agenda", "Necessária para listar agendas do aparelho", "Permitir", pal, false, actions.onRequestCalendarPerm)
                     }
@@ -339,10 +491,12 @@ fun SettingsScreen(
             }
 
             item {
-                SettingGroup("Permissões e HyperOS", cardUi, lineUi, pal) {
+                SettingGroup("Permissões e sistema", cardUi, lineUi, pal) {
+                    val family = remember { dev.javaijafoi.linha.data.deviceFamily() }
+                    val isXiaomi = family == dev.javaijafoi.linha.data.DeviceFamily.XIAOMI
                     PermissionRow(
                         title = "Acesso às notificações",
-                        subtitle = if (hasNotifAccess) "Ativo" else "Tente ativar 1x; depois libere no rodapé de Info do App",
+                        subtitle = if (hasNotifAccess) "Ativo" else if (isXiaomi) "Tente ativar 1x; depois libere no rodapé de Info do App" else "Se aparecer “Configuração restrita”, libere em Info do App > ⋮",
                         button = if (hasNotifAccess) "Ativo" else "Ativar",
                         pal = pal,
                         active = hasNotifAccess,
@@ -350,8 +504,8 @@ fun SettingsScreen(
                     )
                     if (!hasNotifAccess) {
                         PermissionRow(
-                            title = "Configurações restritas (Poco/HyperOS)",
-                            subtitle = "Role até o fim da tela de Info do App (ou menu ⋮) > Permitir configurações restritas",
+                            title = "Configurações restritas",
+                            subtitle = if (isXiaomi) "Role até o fim da tela de Info do App (ou menu ⋮) > Permitir configurações restritas" else "Info do App > menu ⋮ (canto de cima) > Permitir configurações restritas",
                             button = "Info do App",
                             pal = pal,
                             active = false,
@@ -367,20 +521,60 @@ fun SettingsScreen(
                         onClick = actions.onRequestLocationPerm
                     )
                     PermissionRow(
-                        title = "Toque duplo para apagar a tela",
-                        subtitle = if (hasLockAccess) "Serviço de acessibilidade ativo" else "Ative nas opções de Acessibilidade",
-                        button = if (hasLockAccess) "Ativo" else "Configurar",
+                        title = "Contatos (busca na gaveta)",
+                        subtitle = if (hasContactsPerm) "Ativa" else "Opcional: pessoas na busca e no rodapé da home",
+                        button = if (hasContactsPerm) "Ativa" else "Permitir",
                         pal = pal,
-                        active = hasLockAccess,
-                        onClick = actions.onOpenAccessibilitySettings
+                        active = hasContactsPerm,
+                        onClick = actions.onRequestContactsPerm
                     )
                     PermissionRow(
                         title = "Launcher padrão",
-                        subtitle = "Define o Linha como tela inicial do sistema",
-                        button = "Escolher",
+                        subtitle = if (isDefaultHome) "O Linha é a sua tela inicial" else "Define o Linha como tela inicial do sistema",
+                        button = if (isDefaultHome) "Ativo" else "Usar o Linha",
+                        pal = pal,
+                        active = isDefaultHome,
+                        onClick = actions.onOpenHomeSettings
+                    )
+                    PermissionRow(
+                        title = "Voltar ao launcher anterior",
+                        subtitle = "Abre a tela do sistema para escolher outro app de início (o Linha continua instalado e dá para voltar quando quiser)",
+                        button = "Trocar",
                         pal = pal,
                         active = false,
-                        onClick = actions.onOpenHomeSettings
+                        onClick = actions.onLeaveDefaultHome
+                    )
+                    val navCtx = androidx.compose.ui.platform.LocalContext.current
+                    PermissionRow(
+                        title = "Botões ou risquinho embaixo",
+                        subtitle = if (isXiaomi) "Quem decide é o HyperOS. Abre a tela de navegação do sistema (Tela cheia / Gestos)" else "Quem decide é o sistema. Abre a tela de navegação (gestos ou 3 botões)",
+                        button = "Abrir",
+                        pal = pal,
+                        active = false,
+                        onClick = { openSystemNavigationSettings(navCtx) }
+                    )
+                }
+            }
+
+            item {
+                SettingGroup("Atualizações", cardUi, lineUi, pal) {
+                    val current = dev.javaijafoi.linha.BuildConfig.VERSION_NAME
+                    val (sub, btn, busy) = when (updateState) {
+                        is dev.javaijafoi.linha.data.UpdateState.Idle -> Triple("Versão $current", "Verificar", false)
+                        is dev.javaijafoi.linha.data.UpdateState.Checking -> Triple("Versão $current · verificando…", "…", true)
+                        is dev.javaijafoi.linha.data.UpdateState.UpToDate -> Triple("Versão $current · é a mais nova", "Verificar", false)
+                        is dev.javaijafoi.linha.data.UpdateState.Available -> Triple("Versão ${updateState.release.versionName} disponível (você tem a $current)", "Atualizar", false)
+                        is dev.javaijafoi.linha.data.UpdateState.Downloading -> Triple("Baixando ${updateState.release.versionName}… ${(updateState.progress * 100).toInt()}%", "…", true)
+                        is dev.javaijafoi.linha.data.UpdateState.ReadyToInstall -> Triple("Versão ${updateState.release.versionName} baixada", "Instalar", false)
+                        is dev.javaijafoi.linha.data.UpdateState.Error -> Triple(updateState.message, "Tentar de novo", false)
+                    }
+                    PermissionRow(
+                        title = "Linha",
+                        subtitle = sub,
+                        button = btn,
+                        pal = pal,
+                        active = busy,
+                        onClick = actions.onUpdateApp
                     )
                 }
             }
@@ -430,6 +624,10 @@ fun SettingsScreen(
     }
 }
 
+/**
+ * Miniatura da home que muda na hora com cada ajuste: cores, letras, relógio, clima,
+ * faixa do topo, estilo e espaçamento da lista, rodapé e busca.
+ */
 @Composable
 private fun LivePreviewCard(
     settings: LauncherSettings,
@@ -437,41 +635,172 @@ private fun LivePreviewCard(
     modifier: Modifier = Modifier
 ) {
     val lineCol = Color(0xFF2E2E34)
+    val showWx = settings.weatherMode != WeatherMode.AVISOS
+    val pad = (settings.density.padDp / 2f).dp
     Box(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .border(1.dp, lineCol, RoundedCornerShape(16.dp))
             .background(pal.backgroundBrush)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .animateContentSize()
+            .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
         Column {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = if (settings.clockPos == ClockPos.CENTRO) Arrangement.Center else Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            // Relógio + data/clima
+            val clock = @Composable {
                 Text(
                     text = "15:52",
                     color = pal.ink,
                     fontFamily = pal.primaryFont,
-                    fontSize = (settings.clockSize.sp * 0.6f).sp,
+                    fontSize = (settings.clockSize.sp * 0.55f).sp,
                     fontWeight = if (settings.clockSize == ClockSize.G) FontWeight.Light else FontWeight.Medium
                 )
-                if (settings.clockPos == ClockPos.ESQUERDA && settings.weatherMode != WeatherMode.AVISOS) {
-                    Text("ter, 1 dez · 27°", color = pal.muted, fontSize = 11.5.sp)
+            }
+            val info = "ter, 1 dez ▾" + if (showWx) "\n21° poucas nuvens" else ""
+            if (settings.clockPos == ClockPos.CENTRO || settings.clockSize == ClockSize.G) {
+                Column(
+                    horizontalAlignment = if (settings.clockPos == ClockPos.CENTRO) Alignment.CenterHorizontally else Alignment.Start,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    clock()
+                    Text(info, color = pal.muted, fontFamily = pal.primaryFont, fontSize = 10.sp, lineHeight = 13.sp,
+                        textAlign = if (settings.clockPos == ClockPos.CENTRO) TextAlign.Center else TextAlign.Start)
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    clock()
+                    Text(info, color = pal.muted, fontFamily = pal.primaryFont, fontSize = 10.sp, lineHeight = 13.sp, textAlign = TextAlign.End)
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            Text("15:46  Ana · WhatsApp", color = pal.muted, fontFamily = pal.timeFont, fontSize = 11.sp)
-            Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("agora", color = pal.accent, fontFamily = pal.timeFont, fontSize = 10.5.sp)
+
+            // Faixa do topo
+            when (settings.topStripMode) {
+                TopStripMode.DIAS -> {
+                    Spacer(Modifier.height(6.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        val temps = listOf("27°", "30°☂", "22°", "20°", "22°", "21°", "28°")
+                        listOf("TER 1", "QUA 2", "QUI 3", "SEX 4", "SAB 5", "DOM 6", "SEG 7").forEachIndexed { idx, label ->
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (idx == 0) Color.White.copy(alpha = 0.08f) else Color.Transparent)
+                                    .padding(vertical = 3.dp)
+                            ) {
+                                Text(label, color = if (idx == 0) pal.accent else pal.dim, fontFamily = pal.timeFont, fontSize = 8.sp)
+                                if (showWx) Text(temps[idx], color = pal.dim, fontFamily = pal.timeFont, fontSize = 7.5.sp)
+                            }
+                        }
+                    }
+                    if (showWx) {
+                        Row(modifier = Modifier.fillMaxWidth().padding(top = 3.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            listOf("15h 27°", "18h 24°", "21h 21°").forEach {
+                                Text(it, color = pal.muted, fontFamily = pal.timeFont, fontSize = 8.5.sp)
+                            }
+                        }
+                    }
+                }
+                TopStripMode.CLIMA -> if (showWx) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        listOf("16h 27°", "17h 26°", "18h 22°", "19h 21°", "20h 21°").forEach { item ->
+                            Text(item, color = pal.muted, fontFamily = pal.timeFont, fontSize = 9.sp)
+                        }
+                    }
+                }
+                TopStripMode.NENHUMA -> {}
+            }
+
+            // Lista
+            Spacer(Modifier.height(6.dp))
+            PreviewEntry(settings, pal, pad, "15:46", "Ana", "WhatsApp", isNow = false)
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
+                Box(Modifier.size(5.dp).clip(CircleShape).background(if (settings.agoraPulse) pal.accent else pal.accent.copy(alpha = 0.5f)))
+                Spacer(Modifier.width(5.dp))
+                Text("agora", color = pal.accent, fontFamily = pal.timeFont, fontSize = 10.sp)
                 Spacer(Modifier.width(6.dp))
                 Box(Modifier.weight(1f).height(1.dp).background(pal.accent.copy(alpha = 0.45f)))
             }
-            Spacer(Modifier.height(4.dp))
-            Text("16:30  Reunião", color = pal.ink, fontFamily = pal.primaryFont, fontSize = 12.5.sp)
+            PreviewEntry(settings, pal, pad, "16:30", "Reunião", "Teams", isNow = true)
+            if (settings.weatherMode != WeatherMode.LINHA) {
+                PreviewEntry(settings, pal, pad, "17:00", "Chuva provável (70%)", "leve um guarda-chuva", isNow = false, rain = true)
+            }
+
+            // Rodapé
+            if (settings.favMode != FavMode.NENHUM) {
+                Spacer(Modifier.height(6.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
+                    val n = if (settings.favMode == FavMode.NOMES) 3 else 5
+                    repeat(n) { i ->
+                        if (settings.favMode == FavMode.NOMES) {
+                            Text(listOf("WhatsApp", "Maps", "Spotify")[i], color = pal.ink, fontFamily = pal.primaryFont, fontSize = 10.sp)
+                        } else {
+                            Box(Modifier.size(16.dp).clip(CircleShape).background(if (i < settings.dockItems.size) pal.muted else pal.line))
+                        }
+                    }
+                }
+            }
+            if (settings.searchBarMode == SearchBarMode.BARRA) {
+                Spacer(Modifier.height(6.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .border(1.dp, pal.line, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text("Buscar app ou abrir gaveta", color = pal.dim, fontFamily = pal.primaryFont, fontSize = 9.5.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewEntry(
+    settings: LauncherSettings,
+    pal: Pal,
+    pad: androidx.compose.ui.unit.Dp,
+    time: String,
+    title: String,
+    sub: String,
+    isNow: Boolean,
+    rain: Boolean = false
+) {
+    val titleColor = if (rain) pal.rain else pal.ink
+    when (settings.tlStyle) {
+        TlStyle.CARTOES -> Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 2.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(pal.cardBg)
+                .border(1.dp, if (isNow) pal.accent.copy(alpha = 0.6f) else Color.Transparent, RoundedCornerShape(8.dp))
+                .padding(horizontal = 8.dp, vertical = pad + 2.dp)
+        ) {
+            Text(time, color = if (isNow) pal.accent else pal.muted, fontFamily = pal.timeFont, fontSize = 9.sp)
+            Text(title, color = titleColor, fontFamily = pal.primaryFont, fontSize = 11.5.sp)
+        }
+        TlStyle.LIMPO -> Row(modifier = Modifier.fillMaxWidth().padding(vertical = pad)) {
+            Text(time, color = if (isNow) pal.accent else pal.muted, fontFamily = pal.timeFont, fontSize = 9.5.sp, modifier = Modifier.width(38.dp))
+            Text("$title · $sub", color = titleColor, fontFamily = pal.primaryFont, fontSize = 11.5.sp, maxLines = 1)
+        }
+        TlStyle.LINHA -> Row(modifier = Modifier.fillMaxWidth().padding(vertical = pad), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(6.dp).clip(CircleShape)
+                    .background(if (isNow) pal.accent else Color.Transparent)
+                    .border(1.dp, if (isNow) pal.accent else pal.dim, CircleShape)
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(time, color = if (isNow) pal.accent else pal.muted, fontFamily = pal.timeFont, fontSize = 9.5.sp)
+            Spacer(Modifier.width(6.dp))
+            Text("$title · $sub", color = titleColor, fontFamily = pal.primaryFont, fontSize = 11.5.sp, maxLines = 1)
         }
     }
 }
@@ -482,8 +811,12 @@ private fun SettingGroup(
     cardBg: Color,
     borderColor: Color,
     pal: Pal,
+    collapsible: Boolean = false,
+    summary: String? = null,
     content: @Composable () -> Unit
 ) {
+    // Só grupos marcados como "collapsible" (a lista de agendas) começam recolhidos.
+    var open by androidx.compose.runtime.saveable.rememberSaveable(title) { androidx.compose.runtime.mutableStateOf(!collapsible) }
     Column(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier
@@ -491,10 +824,32 @@ private fun SettingGroup(
             .clip(RoundedCornerShape(14.dp))
             .background(cardBg)
             .border(1.dp, borderColor, RoundedCornerShape(14.dp))
-            .padding(14.dp)
+            .animateContentSize()
     ) {
-        Text(title, color = pal.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-        content()
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (collapsible) Modifier.clickable { open = !open } else Modifier)
+                .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = if (open) 0.dp else 14.dp)
+        ) {
+            Text(title, color = pal.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            if (collapsible) {
+                if (!open && summary != null) {
+                    Text(summary, color = pal.dim, fontSize = 12.sp)
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(if (open) "▴" else "▾", color = pal.dim, fontSize = 12.sp)
+            }
+        }
+        if (open) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 14.dp)
+            ) {
+                content()
+            }
+        }
     }
 }
 
@@ -581,4 +936,193 @@ private fun PermissionRow(
             )
         }
     }
+}
+
+
+/** Tenta abrir a tela de navegação do sistema (HyperOS/MIUI, depois AOSP); senão, as Configurações. */
+private fun openSystemNavigationSettings(context: android.content.Context) {
+    val candidates = listOf(
+        android.content.Intent().setClassName("com.android.settings", "com.android.settings.Settings\$FullScreenDisplaySettingsActivity"),
+        android.content.Intent().setClassName("com.android.settings", "com.android.settings.Settings\$NavigationBarSettingsActivity"),
+        android.content.Intent().setClassName("com.android.settings", "com.android.settings.Settings\$SystemNavigationGestureSettingsActivity"),
+        android.content.Intent("android.settings.DISPLAY_SETTINGS"),
+        android.content.Intent(android.provider.Settings.ACTION_SETTINGS)
+    )
+    for (intent in candidates) {
+        try {
+            intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            return
+        } catch (_: Throwable) {
+        }
+    }
+}
+
+
+/** Lista do rodapé com ↑ ↓ ✕ para ordenar e tirar. */
+@Composable
+private fun DockEditor(
+    settings: LauncherSettings,
+    apps: List<AppEntry>,
+    contacts: List<dev.javaijafoi.linha.data.ContactEntry>,
+    pal: Pal,
+    onChange: (List<String>) -> Unit
+) {
+    val items = settings.dockItems
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Itens do rodapé (${items.size}/5), na ordem da tela", color = pal.muted, fontSize = 12.5.sp)
+        if (items.isEmpty()) {
+            Text("Vazio.", color = pal.dim, fontSize = 12.sp)
+        }
+        items.forEachIndexed { idx, key ->
+            val name = when {
+                key.startsWith("a:") -> apps.firstOrNull { it.packageName == key.drop(2) }?.label ?: key.drop(2)
+                key.startsWith("c:") -> contacts.firstOrNull { it.favKey == key.drop(2) }?.name ?: "Pessoa"
+                else -> key
+            }
+            val kind = if (key.startsWith("c:")) "pessoa" else "app"
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text("${idx + 1}.", color = pal.dim, fontFamily = pal.timeFont, fontSize = 12.sp, modifier = Modifier.width(22.dp))
+                Text(name, color = pal.ink, fontSize = 14.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                Text(kind, color = pal.dim, fontSize = 11.sp)
+                Spacer(Modifier.width(8.dp))
+                listOf(
+                    "↑" to (idx > 0),
+                    "↓" to (idx < items.lastIndex),
+                    "✕" to true
+                ).forEach { (sym, ok) ->
+                    Text(
+                        text = sym,
+                        color = if (ok) pal.ink else pal.dim.copy(alpha = 0.3f),
+                        fontSize = 16.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(enabled = ok) {
+                                val m = items.toMutableList()
+                                when (sym) {
+                                    "↑" -> { m[idx] = m[idx - 1].also { m[idx - 1] = m[idx] } }
+                                    "↓" -> { m[idx] = m[idx + 1].also { m[idx + 1] = m[idx] } }
+                                    else -> m.removeAt(idx)
+                                }
+                                onChange(m)
+                            }
+                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
+        Text(
+            "Para adicionar: na gaveta, segure um app > Fixar no rodapé. Para pessoas, busque o nome, segure > Pôr no rodapé da home.",
+            color = pal.dim,
+            fontSize = 11.5.sp
+        )
+    }
+}
+
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WeekendSettings(
+    settings: LauncherSettings,
+    nowMs: Long,
+    pal: Pal,
+    onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit
+) {
+    val context = LocalContext.current
+    val active = dev.javaijafoi.linha.data.Weekend.isActive(nowMs, settings)
+    val until = dev.javaijafoi.linha.data.Weekend.activeUntil(nowMs, settings)
+    val next = dev.javaijafoi.linha.data.Weekend.nextWindow(nowMs, settings)
+    val subtitle = when {
+        active -> weekendUntilText(nowMs, until).replaceFirst("de boa", "ligado")
+        next != null -> "próxima vez: " + java.text.SimpleDateFormat("EEEE, HH:mm", java.util.Locale("pt", "BR")).format(java.util.Date(next.startMs))
+        else -> "relógio e 4 jogos no lugar da agenda; a gaveta continua"
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable {
+                val t = System.currentTimeMillis()
+                onUpdate { dev.javaijafoi.linha.data.Weekend.setManual(!active, t, it) }
+            }
+            .padding(vertical = 4.dp)
+    ) {
+        Column(Modifier.weight(1f).padding(end = 10.dp)) {
+            Text("Ligar agora", color = pal.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(subtitle, color = pal.muted, fontSize = 12.sp)
+        }
+        Box(
+            contentAlignment = if (active) Alignment.CenterEnd else Alignment.CenterStart,
+            modifier = Modifier
+                .width(46.dp)
+                .height(28.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(if (active) pal.accent else Color(0xFF3A3A40))
+                .padding(3.dp)
+        ) { Box(Modifier.size(22.dp).clip(CircleShape).background(Color.White)) }
+    }
+
+    OptionRow("Liga sozinho", dev.javaijafoi.linha.data.WeekendSchedule.entries, settings.weekendSchedule, pal, label = { it.label }) { v ->
+        onUpdate { it.copy(weekendSchedule = v, weekendEndMin = if (v != it.weekendSchedule) v.defaultEndMin else it.weekendEndMin) }
+    }
+
+    if (settings.weekendSchedule != dev.javaijafoi.linha.data.WeekendSchedule.MANUAL) {
+        val isFds = settings.weekendSchedule == dev.javaijafoi.linha.data.WeekendSchedule.FDS
+        fun fmt(min: Int) = "%02d:%02d".format(min / 60, min % 60)
+        fun pick(current: Int, set: (Int) -> Unit) {
+            android.app.TimePickerDialog(context, { _, h, m -> set(h * 60 + m) }, current / 60, current % 60, true).show()
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            listOf(
+                Triple("Começa", (if (isFds) "sexta " else "") + fmt(settings.weekendStartMin), true),
+                Triple("Termina", (if (isFds) "domingo " else "") + fmt(settings.weekendEndMin), false)
+            ).forEach { (title, value, isStart) ->
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .border(1.dp, Color(0xFF33333A), RoundedCornerShape(10.dp))
+                        .clickable {
+                            if (isStart) pick(settings.weekendStartMin) { v -> onUpdate { it.copy(weekendStartMin = v) } }
+                            else pick(settings.weekendEndMin) { v -> onUpdate { it.copy(weekendEndMin = v) } }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Text(title, color = pal.muted, fontSize = 11.5.sp)
+                    Text(value, color = pal.ink, fontFamily = pal.timeFont, fontSize = 15.sp)
+                }
+            }
+        }
+        if (settings.weekendSchedule == dev.javaijafoi.linha.data.WeekendSchedule.LIVRE) {
+            val days = listOf(
+                java.util.Calendar.MONDAY to "Seg", java.util.Calendar.TUESDAY to "Ter", java.util.Calendar.WEDNESDAY to "Qua",
+                java.util.Calendar.THURSDAY to "Qui", java.util.Calendar.FRIDAY to "Sex", java.util.Calendar.SATURDAY to "Sáb",
+                java.util.Calendar.SUNDAY to "Dom"
+            )
+            Text("Dias em que começa", color = pal.muted, fontSize = 12.5.sp)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                days.forEach { (d, l) ->
+                    val on = d in settings.weekendDays
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(if (on) pal.ink else Color.Transparent)
+                            .border(1.dp, if (on) pal.ink else Color(0xFF33333A), RoundedCornerShape(9.dp))
+                            .clickable { onUpdate { it.copy(weekendDays = if (on) it.weekendDays - d else it.weekendDays + d) } }
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                    ) { Text(l, color = if (on) Color.Black else pal.ink, fontSize = 12.5.sp, fontWeight = FontWeight.Medium) }
+                }
+            }
+        }
+    }
+
+    OptionRow("Rodapé no modo", dev.javaijafoi.linha.data.WeekendFooter.entries, settings.weekendFooter, pal, label = { it.label }) { v ->
+        onUpdate { it.copy(weekendFooter = v) }
+    }
+    Text(
+        text = "Só a agenda, o clima e as notificações saem da home. Em \"Só ícones no canto\", a barra de busca some e os ícones do rodapé ficam pequenos no canto; deslizar para cima abre a gaveta. Para sair antes da hora, segure o relógio. As notificações somem só do Linha: o Android continua avisando como sempre (para silenciar tudo, use o Não perturbe do sistema). Os jogos funcionam sem internet e não guardam placar.",
+        color = pal.dim,
+        fontSize = 12.sp
+    )
 }

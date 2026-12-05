@@ -241,10 +241,11 @@ private fun WeekendHome(
                     Text(
                         text = hhmm(nowMs),
                         color = pal.ink,
-                        fontFamily = pal.timeFont,
+                        // Mesma fonte e peso do relógio grande da home.
+                        fontFamily = pal.primaryFont,
                         fontWeight = FontWeight.Light,
-                        fontSize = 100.sp,
-                        letterSpacing = (-3).sp
+                        fontSize = 96.sp,
+                        letterSpacing = (-2).sp
                     )
                     Box(
                         modifier = Modifier
@@ -550,7 +551,7 @@ private fun SandGame(pal: Pal, action: GameAction) {
     Canvas(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF16130E))
+            .background(Color(0xFF141416))
             .semantics { contentDescription = "Caixa de areia" }
             .pointerInput(Unit) {
                 awaitEachGesture {
@@ -582,26 +583,26 @@ private fun SandGame(pal: Pal, action: GameAction) {
                     x = nx
                 }
             }
-            drawPath(p, Color(0xFF3B3226), style = Stroke(2.dp.toPx()))
+            drawPath(p, Color(0xFF2C2C30), style = Stroke(2.dp.toPx()))
             y += step
         }
         // Pedras fixas da caixa.
         listOf(Triple(0.72f, 0.22f, 34f), Triple(0.25f, 0.18f, 18f), Triple(0.62f, 0.78f, 24f)).forEach { (fx, fy, rw) ->
             val c = Offset(size.width * fx, size.height * fy)
             val w = rw.dp.toPx()
-            drawOval(Color(0xFF16130E), Offset(c.x - w * 1.5f, c.y - w), Size(w * 3f, w * 2f))
-            drawOval(Color(0xFF2B261F), Offset(c.x - w, c.y - w * 0.65f), Size(w * 2f, w * 1.3f))
-            drawOval(Color(0xFF6B5C46), Offset(c.x - w, c.y - w * 0.65f), Size(w * 2f, w * 1.3f), style = Stroke(1.5.dp.toPx()))
+            drawOval(Color(0xFF141416), Offset(c.x - w * 1.5f, c.y - w), Size(w * 3f, w * 2f))
+            drawOval(Color(0xFF26262A), Offset(c.x - w, c.y - w * 0.65f), Size(w * 2f, w * 1.3f))
+            drawOval(Color(0xFF8A8A90), Offset(c.x - w, c.y - w * 0.65f), Size(w * 2f, w * 1.3f), style = Stroke(1.5.dp.toPx()))
         }
         fun groove(pts: List<Offset>, alpha: Float) {
             if (pts.size < 2) return
             val p = Path().apply { moveTo(pts[0].x, pts[0].y); pts.drop(1).forEach { lineTo(it.x, it.y) } }
-            drawPath(p, Color(0xFF0B0907).copy(alpha = alpha), style = Stroke(12.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(p, Color(0xFF0A0A0B).copy(alpha = alpha), style = Stroke(12.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             translate(left = 0f, top = 2.5.dp.toPx()) {
-                drawPath(p, Color(0xFF6E5E46).copy(alpha = 0.55f * alpha), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(p, Color(0xFF5A5A60).copy(alpha = 0.55f * alpha), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
             translate(left = 0f, top = -2.5.dp.toPx()) {
-                drawPath(p, Color(0xFF3B3226).copy(alpha = alpha), style = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(p, Color(0xFF2C2C30).copy(alpha = alpha), style = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
         }
         strokes.forEach { groove(it, fade.value) }
@@ -797,7 +798,7 @@ private fun PondGame(pal: Pal, sound: WeekendSound, haptic: (HapticKind) -> Unit
     Canvas(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF061311))
+            .background(Color(0xFF0E0E10))
             .semantics { contentDescription = "Lago. Toque na água" }
             .pointerInput(Unit) {
                 detectTapGestures { p ->
@@ -815,8 +816,8 @@ private fun PondGame(pal: Pal, sound: WeekendSound, haptic: (HapticKind) -> Unit
         val sw = 1.5.dp.toPx()
         // Folha de vitória-régia.
         val pad = Offset(size.width * 0.78f, size.height * 0.2f)
-        drawOval(Color(0xFF12302A), pad - Offset(36.dp.toPx(), 16.dp.toPx()), Size(72.dp.toPx(), 32.dp.toPx()))
-        drawOval(Color(0xFF4F8F81), pad - Offset(36.dp.toPx(), 16.dp.toPx()), Size(72.dp.toPx(), 32.dp.toPx()), style = Stroke(sw))
+        drawOval(Color(0xFF1E1E22), pad - Offset(36.dp.toPx(), 16.dp.toPx()), Size(72.dp.toPx(), 32.dp.toPx()))
+        drawOval(Color(0xFF5A5A60), pad - Offset(36.dp.toPx(), 16.dp.toPx()), Size(72.dp.toPx(), 32.dp.toPx()), style = Stroke(sw))
         fish.forEach { f ->
             val ang = Math.toDegrees(kotlin.math.atan2(f.vy.toDouble(), f.vx.toDouble())).toFloat()
             val c = Offset(f.x, f.y)
@@ -841,7 +842,7 @@ private fun PondGame(pal: Pal, sound: WeekendSound, haptic: (HapticKind) -> Unit
                 if (a <= 0f) continue
                 val rad = a * (if (r.strong) 70.dp.toPx() else 40.dp.toPx())
                 val alpha = ((1f - a / 2.6f) * (if (r.strong) 0.85f else 0.45f)).coerceIn(0f, 1f)
-                if (alpha > 0f) drawCircle(Color(0xFF8FC9BB).copy(alpha = alpha), rad, Offset(r.x, r.y), style = Stroke(sw))
+                if (alpha > 0f) drawCircle(pal.ink.copy(alpha = alpha), rad, Offset(r.x, r.y), style = Stroke(sw))
             }
         }
     }

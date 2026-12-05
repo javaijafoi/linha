@@ -18,7 +18,7 @@ Launcher minimalista para o Poco X6 (HyperOS, Android 15/16). Kotlin + Jetpack C
 
 - **Uma versão só**, sem serviço de acessibilidade e sem `QUERY_ALL_PACKAGES`, para o HyperOS/Play Protect não bloquear a instalação.
 - **Atualização pelo próprio app**: o Linha procura a última versão em GitHub Releases, avisa na home e em Ajustes → Atualizações, baixa o APK e abre o instalador.
-- **APK pequeno** (~3 MB, R8) e **assinatura fixa** em `.signing/debug.keystore` (fora do git): cada versão nova instala por cima da anterior.
+- **APK pequeno** (~3 MB, R8) e **chave de release própria** em `.signing/` (fora do git). Desde a 0.10.3 a chave "Linha" substituiu a antiga "Android Debug" com rotação do APK Signature Scheme v3, então quem tem versão antiga atualiza por cima, sem desinstalar.
 - **Fontes empacotadas**: Inter, Space Grotesk, JetBrains Mono e Newsreader.
 
 ## Compilar
@@ -28,7 +28,8 @@ Precisa do Android SDK (platform 35, build-tools 35) e acesso a `dl.google.com` 
 echo "sdk.dir=$ANDROID_HOME" > local.properties
 ./gradlew testReleaseUnitTest assembleRelease
 # APK: app/build/outputs/apk/release/app-release.apk
-# Assinados com .signing/debug.keystore (se existir) ou com a chave de debug local.
+# Assinado com a chave de .signing/release.properties + lineage (tarefa rotateReleaseSignature).
+# Sem esse arquivo o release sai sem assinatura (app-release-unsigned.apk).
 ```
 
 ## Estrutura

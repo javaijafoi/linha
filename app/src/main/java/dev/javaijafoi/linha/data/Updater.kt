@@ -235,7 +235,8 @@ fun launchApkInstaller(context: Context, apkFile: File): Boolean {
 /**
  * Atualização pelo próprio app: procura a última versão publicada no GitHub Releases,
  * baixa o APK da mesma variante e abre o instalador do Android por cima da versão atual
- * (funciona porque todas as versões saem com a mesma chave, .signing/debug.keystore).
+ * (funciona porque as versões saem com a mesma chave; desde a 0.10.3 é a chave "Linha",
+ * com prova de troca da antiga "Android Debug", então atualiza sem desinstalar).
  */
 object UpdateManager {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)

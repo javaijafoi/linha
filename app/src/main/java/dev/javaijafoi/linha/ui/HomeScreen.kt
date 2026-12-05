@@ -129,6 +129,10 @@ data class HomeData(
     val hasCalendarPerm: Boolean,
     /** Versão nova disponível no GitHub (null se não há). */
     val updateVersion: String? = null,
+    /** Muda a cada toque no botão Início: a home volta para o "agora". */
+    val homeTick: Long = 0L,
+    /** 0..1 enquanto baixa a atualização; null fora do download. */
+    val updateProgress: Float? = null,
     val loadedDays: Int = 14,
     val maxDays: Int = 90,
     val monthViewYear: Int = Calendar.getInstance().get(Calendar.YEAR),
@@ -250,6 +254,20 @@ fun HomeScreen(
         scope.launch {
             listState.animateScrollToItem(0)
         }
+    }
+
+    // Botão Início (mesmo voltando de outro app): volta ao "agora", como os outros launchers.
+    LaunchedEffect(data.homeTick) {
+        if (data.homeTick == 0L) return@LaunchedEffect
+        selectedDayKey = todayKey
+        visibleDayKey = todayKey
+        pinnedDayKey = null
+        pendingJumpKey = null
+        monthExpanded = false
+        expandedNotifId = null
+        val cal = Calendar.getInstance().apply { timeInMillis = todayStartMs }
+        actions.onViewMonthChanged(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH))
+        listState.scrollToItem(0)
     }
 
     // Infinite scroll loader
@@ -613,7 +631,9 @@ fun HomeScreen(
                                     .padding(horizontal = 12.dp, vertical = 8.dp)
                             ) {
                                 Text(
-                                    text = "Linha ${data.updateVersion} disponível · toque para atualizar",
+                                    text = data.updateProgress?.let { p ->
+                                        "Baixando Linha ${data.updateVersion}… ${(p * 100).toInt()}%"
+                                    } ?: "Linha ${data.updateVersion} disponível · toque para atualizar",
                                     color = pal.accent,
                                     fontSize = 12.sp
                                 )

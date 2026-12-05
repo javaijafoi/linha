@@ -58,6 +58,7 @@ import dev.javaijafoi.linha.data.restrictedSettingsHint
 @Composable
 fun WizardScreen(
     settings: LauncherSettings,
+    initialStep: Int = 0,
     apps: List<AppEntry>,
     calendars: List<CalendarAccount>,
     previewEvents: List<CalEvent>,
@@ -82,7 +83,7 @@ fun WizardScreen(
 ) {
     val pal = paletteFor(settings)
     val restrictedHint = remember { restrictedSettingsHint() }
-    var step by remember { mutableIntStateOf(0) }
+    var step by remember { mutableIntStateOf(initialStep.coerceIn(0, 4)) }
     var favQuery by remember { mutableStateOf("") }
 
     Column(
@@ -105,8 +106,10 @@ fun WizardScreen(
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium
             )
-            Text(
-                text = "Pular",
+            // No último passo "Pular" não faz sentido (o botão de baixo já termina).
+            if (settings.wizardDone || step < 4) Text(
+                // Aberto de novo pelos Ajustes/gaveta: não é "pular", é fechar.
+                text = if (settings.wizardDone) "Fechar" else "Pular",
                 color = pal.muted,
                 fontFamily = pal.primaryFont,
                 fontSize = 13.sp,
@@ -661,13 +664,17 @@ private fun WizardActionCard(
 }
 
 /** Dicas do último passo do assistente (também testadas para não sumirem as novidades). */
+/** Passo "Escolha seus apps favoritos" (o botão da aba Favoritos vazia abre direto nele). */
+const val WIZARD_FAVORITES_STEP = 1
+
 internal val WIZARD_TIPS = listOf(
     "A home é uma linha do tempo: notificações acima do “agora”, depois compromissos, clima e o próximo alarme.",
-    "Deslize para cima: abre a gaveta com as abas Favoritos, Mais abertos, Novos e Todos (com busca de apps e pessoas).",
+    "Deslize para cima na barra de busca (ou no fim da lista): abre a gaveta com as abas Favoritos, Mais abertos, Novos e Todos (com busca de apps e pessoas).",
     "Arraste da direita para a esquerda: abre o Google (Discover). Da esquerda para a direita: Notícias.",
     "Toque numa notificação para responder ou abrir; deslize para apagar.",
     "Segure um app na gaveta: fixar no rodapé, favoritar ou Trocar ícone (galeria de desenhos com busca).",
     "Segure na home: Ajustes com tudo (cores, rodapé, gestos, agendas, ícones).",
     "Pacotes de ícones (como Arcticons) são opcionais: instale da loja e escolha em Ajustes > Personalização.",
+    "Modo fim de semana: em Ajustes, ligue agora ou agende. A agenda da semana some e ficam o relógio e jogos calmos.",
     "O Linha se atualiza sozinho: quando sair versão nova, aparece um aviso. Na 1ª vez o Android pede para permitir instalar apps do Linha."
 )

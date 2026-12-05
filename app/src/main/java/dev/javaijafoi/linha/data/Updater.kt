@@ -130,6 +130,8 @@ suspend fun downloadReleaseApk(
     val dir = File(context.cacheDir, "updates").apply { mkdirs() }
     val finalFile = File(dir, "linha-${release.versionName}.apk")
     val tmpFile = File(dir, "linha-${release.versionName}.apk.tmp")
+    // APKs de versões anteriores já instaladas só ocupam espaço.
+    dir.listFiles()?.filter { it != finalFile && it != tmpFile }?.forEach { runCatching { it.delete() } }
 
     var conn: HttpURLConnection? = null
     try {
@@ -252,7 +254,12 @@ object UpdateManager {
         if (!force && now - lastCheckMs < 6 * 60 * 60_000L) return
         lastCheckMs = now
         _state.value = UpdateState.Checking
-        scope.launch { _state.value = checkLatestRelease(currentVersion, flavor) }
+        scope.launch {
+            val result = checkLatestRelease(currentVersion, flavor)
+            // Sem internet na hora: tenta de novo em ~15 min em vez de esperar 6 h.
+            if (result is UpdateState.Error) lastCheckMs = now - 6 * 60 * 60_000L + 15 * 60_000L
+            _state.value = result
+        }
     }
 
     /** Baixa e abre o instalador; se faltar a permissão de instalar apps, abre a tela dela. */
@@ -264,8 +271,13 @@ object UpdateManager {
                 val release = st.release
                 _state.value = UpdateState.Downloading(release, 0f)
                 scope.launch {
+                    var lastPct = -1
                     val file = downloadReleaseApk(ctx, release) { p ->
-                        _state.value = UpdateState.Downloading(release, p)
+                        val pct = (p * 100).toInt()
+                        if (pct != lastPct) {
+                            lastPct = pct
+                            _state.value = UpdateState.Downloading(release, p)
+                        }
                     }
                     _state.value = if (file == null) {
                         UpdateState.Error("Não deu para baixar a versão ${release.versionName}.")

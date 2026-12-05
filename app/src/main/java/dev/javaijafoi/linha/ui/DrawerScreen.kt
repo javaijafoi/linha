@@ -128,6 +128,18 @@ fun DrawerScreen(
     val pagerState = rememberPagerState(initialPage = initialIdx, pageCount = { tabs.size })
     val scope = rememberCoroutineScope()
 
+    // Voltar fecha primeiro o menu/galeria aberto e limpa a busca; só depois sai da gaveta.
+    androidx.activity.compose.BackHandler(
+        enabled = actionTarget != null || iconTarget != null || contactTarget != null || query.isNotEmpty()
+    ) {
+        when {
+            iconTarget != null -> iconTarget = null
+            actionTarget != null -> actionTarget = null
+            contactTarget != null -> contactTarget = null
+            else -> query = ""
+        }
+    }
+
     LaunchedEffect(settings.openKeyboardOnDrawer) {
         if (settings.openKeyboardOnDrawer) {
             try {
@@ -648,7 +660,7 @@ fun DrawerScreen(
                         iconTarget = target
                         actionTarget = null
                     }
-                    action("Informações do app", pal.muted) {
+                    action("Informações do app (desinstalar, permissões)", pal.ink) {
                         onOpenAppInfo(target.packageName)
                         actionTarget = null
                     }

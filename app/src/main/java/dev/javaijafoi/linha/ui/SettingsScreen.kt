@@ -1035,7 +1035,7 @@ private fun WeekendSettings(
     val subtitle = when {
         active -> weekendUntilText(nowMs, until).replaceFirst("de boa", "ligado")
         next != null -> "próxima vez: " + java.text.SimpleDateFormat("EEEE, HH:mm", java.util.Locale("pt", "BR")).format(java.util.Date(next.startMs))
-        else -> "relógio e 4 jogos no lugar da agenda; rodapé e gaveta continuam"
+        else -> "relógio e 4 jogos no lugar da agenda; a gaveta continua"
     }
     Row(
         verticalAlignment = Alignment.CenterVertically,

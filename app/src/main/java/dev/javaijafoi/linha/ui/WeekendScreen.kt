@@ -101,9 +101,10 @@ import kotlin.random.Random
 
 enum class FdsGame(val title: String, val sub: String) {
     BOLHAS("Bolhas", "estourar plástico"),
-    AREIA("Areia", "passar o ancinho"),
-    PEDRAS("Pedrinhas", "empilhar"),
-    LAGO("Lago", "tocar na água")
+    PALAVRA("Palavra", "5 letras, 6 chances"),
+    SUDOKU("Sudoku", "1 a 9, sem repetir"),
+    SOMAR("Somar", "deslize e junte"),
+    CORES("Cores", "ligue os pontos")
 }
 
 private val ptBrLocale = Locale("pt", "BR")
@@ -126,6 +127,7 @@ fun WeekendContent(
     val sound = remember { WeekendSound(context.applicationContext) }
     DisposableEffect(Unit) { onDispose { sound.release() } }
     val haptic = rememberHaptic(settings.hapticsEnabled)
+    val buzz = rememberBuzz(settings.hapticsEnabled)
 
     var gameKey by rememberSaveable { mutableStateOf<String?>(null) }
     val game = gameKey?.let { k -> FdsGame.entries.firstOrNull { it.name == k } }
@@ -163,10 +165,11 @@ fun WeekendContent(
         } else {
             GameFrame(g, pal, now, onBack = { gameKey = null }) {
                 when (g) {
-                    FdsGame.BOLHAS -> BubblesGame(pal, sound, haptic, it)
-                    FdsGame.AREIA -> SandGame(pal, sound, it)
-                    FdsGame.PEDRAS -> StonesGame(pal, sound, haptic, it)
-                    FdsGame.LAGO -> PondGame(pal, sound, haptic, it)
+                    FdsGame.BOLHAS -> BubblesGame(pal, sound, buzz, it)
+                    FdsGame.PALAVRA -> WordGame(pal, sound, buzz, it)
+                    FdsGame.SUDOKU -> SudokuGame(pal, sound, buzz, it)
+                    FdsGame.SOMAR -> MergeGame(pal, sound, buzz, it)
+                    FdsGame.CORES -> FlowGame(pal, sound, buzz, it)
                 }
             }
         }
@@ -281,11 +284,14 @@ private fun WeekendHome(
             }
         }
 
-        listOf(FdsGame.BOLHAS to FdsGame.AREIA, FdsGame.PEDRAS to FdsGame.LAGO).forEachIndexed { i, (a, b) ->
+        listOf(
+            listOf(FdsGame.BOLHAS, FdsGame.PALAVRA),
+            listOf(FdsGame.SUDOKU, FdsGame.SOMAR),
+            listOf(FdsGame.CORES)
+        ).forEachIndexed { i, row ->
             if (i > 0) Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                GameCard(a, pal, Modifier.weight(1f)) { haptic(HapticKind.TICK); onPick(a) }
-                GameCard(b, pal, Modifier.weight(1f)) { haptic(HapticKind.TICK); onPick(b) }
+                row.forEach { g -> GameCard(g, pal, Modifier.weight(1f)) { haptic(HapticKind.TICK); onPick(g) } }
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -320,24 +326,31 @@ private fun DrawScope.drawGameIcon(game: FdsGame, color: Color) {
             listOf(7f to 7f, 17f to 7f, 7f to 17f).forEach { (x, y) -> drawCircle(color, 3.5f * s, Offset(x * s, y * s), style = st) }
             drawCircle(color, 3.5f * s, Offset(17 * s, 17 * s), style = Stroke(1.6f * s, pathEffect = PathEffect.dashPathEffect(floatArrayOf(2 * s, 2 * s))))
         }
-        FdsGame.AREIA -> listOf(7f, 12f, 17f).forEach { y ->
-            val p = Path().apply {
-                moveTo(3 * s, y * s)
-                cubicTo(6 * s, (y - 2) * s, 9 * s, (y + 2) * s, 12 * s, y * s)
-                cubicTo(15 * s, (y - 2) * s, 18 * s, (y + 2) * s, 21 * s, y * s)
+        FdsGame.PALAVRA -> {
+            listOf(3f, 9.5f, 16f).forEachIndexed { k, x ->
+                drawRoundRect(color, Offset(x * s, 8.5f * s), Size(5.5f * s, 7f * s), androidx.compose.ui.geometry.CornerRadius(1.2f * s), style = if (k == 1) androidx.compose.ui.graphics.drawscope.Fill else st)
             }
-            drawPath(p, color, style = st)
         }
-        FdsGame.PEDRAS -> listOf(
-            Triple(12f, 19f, 7.5f to 2.6f), Triple(11f, 13.4f, 5.2f to 2.3f),
-            Triple(12.5f, 8.4f, 3.6f to 2f), Triple(12f, 4.6f, 2f to 1.3f)
-        ).forEach { (x, y, r) ->
-            drawOval(color, Offset((x - r.first) * s, (y - r.second) * s), Size(2 * r.first * s, 2 * r.second * s), style = st)
+        FdsGame.SUDOKU -> {
+            drawRoundRect(color, Offset(3 * s, 3 * s), Size(18 * s, 18 * s), androidx.compose.ui.geometry.CornerRadius(2 * s), style = st)
+            listOf(9f, 15f).forEach { k ->
+                drawLine(color, Offset(k * s, 3 * s), Offset(k * s, 21 * s), 1f * s)
+                drawLine(color, Offset(3 * s, k * s), Offset(21 * s, k * s), 1f * s)
+            }
+            drawCircle(color, 1.6f * s, Offset(6 * s, 6 * s))
+            drawCircle(color, 1.6f * s, Offset(18 * s, 12 * s))
         }
-        FdsGame.LAGO -> {
-            drawCircle(color, 1.6f * s, Offset(12 * s, 12 * s), style = st)
-            drawCircle(color, 5f * s, Offset(12 * s, 12 * s), style = st)
-            drawCircle(color, 9f * s, Offset(12 * s, 12 * s), style = Stroke(1.6f * s, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3 * s, 2.5f * s))))
+        FdsGame.SOMAR -> {
+            drawRoundRect(color, Offset(3 * s, 3 * s), Size(8 * s, 8 * s), androidx.compose.ui.geometry.CornerRadius(2 * s), style = st)
+            drawRoundRect(color, Offset(13 * s, 3 * s), Size(8 * s, 8 * s), androidx.compose.ui.geometry.CornerRadius(2 * s), style = st)
+            drawRoundRect(color, Offset(8 * s, 13 * s), Size(8 * s, 8 * s), androidx.compose.ui.geometry.CornerRadius(2 * s))
+        }
+        FdsGame.CORES -> {
+            val p = Path().apply { moveTo(5 * s, 5 * s); lineTo(5 * s, 19 * s); lineTo(19 * s, 19 * s) }
+            drawPath(p, color, style = Stroke(2.2f * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawCircle(color, 2.8f * s, Offset(5 * s, 5 * s))
+            drawCircle(color, 2.8f * s, Offset(19 * s, 19 * s))
+            drawCircle(color, 2.4f * s, Offset(19 * s, 5 * s), style = st)
         }
     }
 }
@@ -360,9 +373,10 @@ private fun GameFrame(
     val action = remember(game) { GameAction() }
     val subtitle = when (game) {
         FdsGame.BOLHAS -> "Toque ou passe o dedo para estourar."
-        FdsGame.AREIA -> "Passe o ancinho com o dedo. Chacoalhe o celular para alisar."
-        FdsGame.PEDRAS -> "Arraste e solte. A torre balança; se o peso sair da base, tomba."
-        FdsGame.LAGO -> "Toque na água para fazer ondas. Nas pedras, as ondas batem e voltam."
+        FdsGame.PALAVRA -> "Adivinhe a palavra de 5 letras. Acentos entram sozinhos."
+        FdsGame.SUDOKU -> "Cada linha, coluna e quadrado 3×3 tem 1 a 9, sem repetir."
+        FdsGame.SOMAR -> "Deslize: números iguais se juntam e somam."
+        FdsGame.CORES -> "Ligue os pontos da mesma cor sem cruzar os caminhos."
     }
     Column(modifier = Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -400,7 +414,7 @@ private fun GameFrame(
 // ---------- Jogo 1: Bolhas ----------
 
 @Composable
-private fun BubblesGame(pal: Pal, sound: WeekendSound, haptic: (HapticKind) -> Unit, action: GameAction) {
+private fun BubblesGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, action: GameAction) {
     val cols = 5
     val rows = 8
     val popped = remember { mutableStateListOf<Long>().apply { repeat(cols * rows) { add(0L) } } }
@@ -413,7 +427,7 @@ private fun BubblesGame(pal: Pal, sound: WeekendSound, haptic: (HapticKind) -> U
     }
     action.label = "Folha nova"
     action.hint = "sem placar, sem fim"
-    action.onClick = { newSheet(); haptic(HapticKind.CONFIRM) }
+    action.onClick = { newSheet(); buzz(Buzz.CLICK) }
 
     // Anima o "murchar" das bolhas e troca a folha quando acaba.
     LaunchedEffect(Unit) {
@@ -441,7 +455,7 @@ private fun BubblesGame(pal: Pal, sound: WeekendSound, haptic: (HapticKind) -> U
             if (popped[i] == 0L) {
                 popped[i] = System.currentTimeMillis()
                 sound.pop()
-                haptic(HapticKind.TICK)
+                buzz(Buzz.CLICK)
             }
         }
         Canvas(

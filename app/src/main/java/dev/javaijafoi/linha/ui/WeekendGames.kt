@@ -1,656 +1,811 @@
 package dev.javaijafoi.linha.ui
 
 import android.content.Context
-import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
+import android.os.VibrationEffect
+import android.os.Vibrator
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.javaijafoi.linha.data.Dir
+import dev.javaijafoi.linha.data.FlowPuzzle
+import dev.javaijafoi.linha.data.FlowRules
+import dev.javaijafoi.linha.data.LetterMark
+import dev.javaijafoi.linha.data.MergeRules
+import dev.javaijafoi.linha.data.SudokuRules
+import dev.javaijafoi.linha.data.WordRules
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.PI
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.hypot
-import kotlin.math.max
-import kotlin.math.pow
-import kotlin.math.sign
-import kotlin.math.sin
-import kotlin.math.sqrt
+import kotlin.math.ln
+import kotlin.math.min
 import kotlin.random.Random
 
-// ---------- Desenho comum: pedras com forma de pedra ----------
+// ---------- Vibração dos jogos ----------
 
-/** Contorno irregular e liso, como um seixo. */
-internal fun blobPath(c: Offset, rx: Float, ry: Float, seed: Int, wobble: Float = 0.09f): Path {
-    val rnd = Random(seed)
-    val n = 10
-    val pts = (0 until n).map { i ->
-        val a = 2 * PI * i / n
-        val k = 1f + (rnd.nextFloat() * 2f - 1f) * wobble
-        Offset(c.x + cos(a).toFloat() * rx * k, c.y + sin(a).toFloat() * ry * k)
-    }
-    fun mid(a: Offset, b: Offset) = Offset((a.x + b.x) / 2f, (a.y + b.y) / 2f)
-    return Path().apply {
-        val start = mid(pts[n - 1], pts[0])
-        moveTo(start.x, start.y)
-        for (i in 0 until n) {
-            val p = pts[i]
-            val m = mid(p, pts[(i + 1) % n])
-            quadraticBezierTo(p.x, p.y, m.x, m.y)
-        }
-        close()
-    }
-}
+/** Tipos de vibração dos jogos (mais fortes e claros que o toque do sistema). */
+enum class Buzz { TICK, CLICK, HEAVY, ERRO }
 
-/** Pedra sólida: sombra, volume (luz de cima à esquerda), borda e brilho. */
-internal fun DrawScope.drawRock(
-    c: Offset, rx: Float, ry: Float, seed: Int,
-    rim: Color = Color(0xFF5E5E66), alpha: Float = 1f, shadow: Boolean = true
-) {
-    if (shadow) {
-        translate(left = 2.dp.toPx(), top = 3.dp.toPx()) {
-            drawPath(blobPath(c, rx, ry, seed), Color.Black.copy(alpha = 0.5f * alpha))
-        }
-    }
-    val body = blobPath(c, rx, ry, seed)
-    drawPath(
-        body,
-        Brush.radialGradient(
-            listOf(Color(0xFF55555C).copy(alpha = alpha), Color(0xFF2A2A2F).copy(alpha = alpha), Color(0xFF1C1C20).copy(alpha = alpha)),
-            center = c + Offset(-rx * 0.35f, -ry * 0.45f),
-            radius = max(rx, ry) * 1.5f
-        )
-    )
-    drawPath(body, rim.copy(alpha = alpha), style = Stroke(1.dp.toPx()))
-    drawOval(
-        Color.White.copy(alpha = 0.10f * alpha),
-        Offset(c.x - rx * 0.55f, c.y - ry * 0.62f), Size(rx * 0.55f, ry * 0.32f)
-    )
-}
-
-// ---------- Jogo 2: Areia (jardim zen) ----------
-
-private data class SandRock(val fx: Float, val fy: Float, val rxDp: Float, val ryDp: Float, val seed: Int)
-
-private val sandRocks = listOf(
-    SandRock(0.70f, 0.24f, 30f, 22f, 7),
-    SandRock(0.27f, 0.62f, 20f, 15f, 11),
-    SandRock(0.76f, 0.80f, 14f, 11f, 3)
-)
-
+/**
+ * Vibração direta pelo motor do celular, com efeitos prontos do Android. Não depende da
+ * "vibração ao tocar" do sistema (que no HyperOS costuma vir fraca ou desligada).
+ */
 @Composable
-internal fun SandGame(pal: Pal, sound: WeekendSound, action: GameAction) {
-    val strokes = remember { mutableStateListOf<List<Offset>>() }
-    val current = remember { mutableStateListOf<Offset>() }
-    val fade = remember { Animatable(1f) }
-    val scope = rememberCoroutineScope()
+fun rememberBuzz(enabled: Boolean): (Buzz) -> Unit {
     val context = LocalContext.current
-    val grain = remember { val r = Random(42); List(900) { Offset(r.nextFloat(), r.nextFloat()) } }
-
-    fun smooth() {
-        if (fade.isRunning || (strokes.isEmpty() && current.isEmpty())) return
-        sound.sand(0.35f)
-        scope.launch {
-            fade.animateTo(0f, tween(900))
-            strokes.clear(); current.clear()
-            fade.snapTo(1f)
-        }
-    }
-    action.label = "Alisar"
-    action.hint = "o ancinho contorna as pedras"
-    action.onClick = { smooth() }
-
-    // Chacoalhar o celular alisa a areia.
-    DisposableEffect(Unit) {
-        val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
-        val acc = sm?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
-        var last = 0L
-        val listener = object : SensorEventListener {
-            override fun onSensorChanged(e: SensorEvent) {
-                val g = sqrt(e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2]) / SensorManager.GRAVITY_EARTH
-                val t = System.currentTimeMillis()
-                if (g > 2.3f && t - last > 1500) { last = t; smooth() }
-            }
-            override fun onAccuracyChanged(s: Sensor?, a: Int) {}
-        }
-        if (acc != null) sm.registerListener(listener, acc, SensorManager.SENSOR_DELAY_UI)
-        onDispose { sm?.unregisterListener(listener) }
-    }
-
-    val sandColor = Color(0xFF17171A)
-    val grooveDark = Color(0xFF0B0B0D)
-    val grooveLight = Color(0xFF34343A)
-
-    Canvas(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(sandColor)
-            .semantics { contentDescription = "Jardim de areia" }
-            .pointerInput(Unit) {
-                val minStep = 3.dp.toPx()
-                val soundStep = 26.dp.toPx()
-                awaitEachGesture {
-                    val down = awaitFirstDown()
-                    current.clear(); current.add(down.position)
-                    var smoothP = down.position
-                    var travelled = 0f
-                    var lastT = down.uptimeMillis
-                    while (true) {
-                        val ev = awaitPointerEvent()
-                        val ch = ev.changes.firstOrNull() ?: break
-                        if (!ch.pressed) break
-                        smoothP += (ch.position - smoothP) * 0.4f
-                        val lastP = current.lastOrNull()
-                        if (lastP == null || (smoothP - lastP).getDistance() > minStep) {
-                            travelled += if (lastP == null) 0f else (smoothP - lastP).getDistance()
-                            current.add(smoothP)
-                        }
-                        if (travelled > soundStep) {
-                            val dt = (ch.uptimeMillis - lastT).coerceAtLeast(1)
-                            sound.sand(travelled / dt * 0.25f)
-                            travelled = 0f
-                            lastT = ch.uptimeMillis
-                        }
-                        ch.consume()
-                    }
-                    if (current.size > 1) strokes.add(current.toList())
-                    current.clear()
+    val vib = remember(context) { context.getSystemService(Vibrator::class.java) }
+    return remember(vib, enabled) {
+        { b ->
+            if (enabled && vib != null && vib.hasVibrator()) {
+                val effect = when (b) {
+                    Buzz.TICK -> VibrationEffect.EFFECT_TICK
+                    Buzz.CLICK -> VibrationEffect.EFFECT_CLICK
+                    Buzz.HEAVY -> VibrationEffect.EFFECT_HEAVY_CLICK
+                    Buzz.ERRO -> VibrationEffect.EFFECT_DOUBLE_CLICK
                 }
+                runCatching { vib.vibrate(VibrationEffect.createPredefined(effect)) }
             }
-    ) {
-        val spacing = 8.dp.toPx()
-        val grooveW = 2.dp.toPx()
-        val lightW = 1.dp.toPx()
-        val tines = 4
-
-        // Grãos.
-        drawPoints(
-            grain.map { Offset(it.x * size.width, it.y * size.height) },
-            PointMode.Points, Color.White.copy(alpha = 0.05f), strokeWidth = 1.3.dp.toPx(), cap = StrokeCap.Round
-        )
-
-        fun groove(p: Path, alpha: Float = 1f) {
-            drawPath(p, grooveDark.copy(alpha = alpha), style = Stroke(grooveW, cap = StrokeCap.Round, join = StrokeJoin.Round))
-            translate(top = 1.4.dp.toPx()) {
-                drawPath(p, grooveLight.copy(alpha = alpha), style = Stroke(lightW, cap = StrokeCap.Round, join = StrokeJoin.Round))
-            }
-        }
-
-        // Fundo já penteado: linhas retas, e anéis em volta das pedras.
-        var y = spacing
-        while (y < size.height) {
-            groove(Path().apply { moveTo(0f, y); lineTo(size.width, y) })
-            y += spacing
-        }
-        val rocks = sandRocks.map { r -> Triple(Offset(size.width * r.fx, size.height * r.fy), Size(r.rxDp.dp.toPx(), r.ryDp.dp.toPx()), r.seed) }
-        rocks.forEach { (c, s, _) ->
-            val rings = 4
-            val outer = Size(s.width + spacing * (rings + 0.6f), s.height + spacing * (rings + 0.6f))
-            drawOval(sandColor, c - Offset(outer.width, outer.height), Size(outer.width * 2, outer.height * 2))
-            for (k in 1..rings) {
-                val rr = Size(s.width + spacing * k, s.height + spacing * k)
-                groove(Path().apply { addOval(Rect(c - Offset(rr.width, rr.height), Size(rr.width * 2, rr.height * 2))) })
-            }
-        }
-
-        // Riscos do ancinho: alisa embaixo e abre 4 sulcos paralelos.
-        fun rake(pts: List<Offset>, alpha: Float) {
-            if (pts.size < 2) return
-            val center = Path().apply { moveTo(pts[0].x, pts[0].y); pts.drop(1).forEach { lineTo(it.x, it.y) } }
-            drawPath(center, sandColor.copy(alpha = alpha), style = Stroke(spacing * tines + 2.dp.toPx(), cap = StrokeCap.Butt, join = StrokeJoin.Round))
-            for (t in 0 until tines) {
-                val k = (t - (tines - 1) / 2f) * spacing
-                val path = Path()
-                pts.forEachIndexed { i, p ->
-                    val a = pts[(i - 1).coerceAtLeast(0)]
-                    val b = pts[(i + 1).coerceAtMost(pts.size - 1)]
-                    val d = b - a
-                    val len = d.getDistance().coerceAtLeast(0.001f)
-                    val n = Offset(-d.y / len, d.x / len)
-                    val q = p + n * k
-                    if (i == 0) path.moveTo(q.x, q.y) else path.lineTo(q.x, q.y)
-                }
-                groove(path, alpha)
-            }
-        }
-        strokes.forEach { rake(it, fade.value) }
-        rake(current.toList(), fade.value)
-
-        // Pedras por cima, com uma borda de areia lisa: o ancinho contorna.
-        rocks.forEach { (c, s, seed) ->
-            drawPath(blobPath(c, s.width + 5.dp.toPx(), s.height + 5.dp.toPx(), seed), sandColor)
-            drawRock(c, s.width, s.height, seed)
         }
     }
 }
 
-// ---------- Jogo 3: Pedrinhas (equilíbrio) ----------
-
-private data class Stone(val x: Float, val w: Float, val h: Float, val seed: Int)
-
-private class Topple(val stones: List<Pair<Stone, Float>>, val pivot: Offset, val dir: Float)
-
-/** Índice da pedra que não aguenta o peso de cima (centro de massa fora da base) e para que lado tomba. */
-private fun findTopple(stones: List<Stone>): Pair<Int, Float>? {
-    for (i in stones.size - 2 downTo 0) {
-        val above = stones.subList(i + 1, stones.size)
-        val mass = above.sumOf { (it.w * it.h).toDouble() }
-        val com = (above.sumOf { (it.x * it.w * it.h).toDouble() } / mass).toFloat()
-        val off = com - stones[i].x
-        if (abs(off) > stones[i].w * 0.46f) return i to sign(off)
-    }
-    return null
-}
-
-/** 0 = bem no centro, 1 = no limite de tombar. */
-private fun riskOf(stones: List<Stone>): Pair<Float, Float> {
-    var worst = 0f
-    var dir = 1f
-    for (i in 0 until stones.size - 1) {
-        val above = stones.subList(i + 1, stones.size)
-        val mass = above.sumOf { (it.w * it.h).toDouble() }
-        val com = (above.sumOf { (it.x * it.w * it.h).toDouble() } / mass).toFloat()
-        val r = abs(com - stones[i].x) / (stones[i].w * 0.46f)
-        if (r > worst) { worst = r; dir = sign(com - stones[i].x).takeIf { it != 0f } ?: 1f }
-    }
-    return worst.coerceIn(0f, 1f) to dir
-}
-
-private const val STACK_OVERLAP = 0.86f
+private fun fdsPrefs(context: Context) = context.getSharedPreferences("linha_fds", Context.MODE_PRIVATE)
 
 @Composable
-internal fun StonesGame(pal: Pal, sound: WeekendSound, haptic: (HapticKind) -> Unit, action: GameAction) {
-    val density = LocalDensity.current
-    val stones = remember { mutableStateListOf<Stone>() }
-    val scope = rememberCoroutineScope()
-    val dropY = remember { Animatable(0f) }
-    val wobble = remember { Animatable(0f) }
-    val toppleK = remember { Animatable(0f) }
-    var topple by remember { mutableStateOf<Topple?>(null) }
-    var dropping by remember { mutableStateOf(false) }
-    var hangX by remember { mutableFloatStateOf(-1f) }
-    var next by remember { mutableStateOf(randomStone(density.density, 0)) }
-    var best by remember { mutableFloatStateOf(0f) }
-    var queued by remember { mutableStateOf(false) }
-    var fallX by remember { mutableFloatStateOf(0f) }
-
-    action.label = "Recomeçar"
-    action.hint = when (stones.size) {
-        0 -> "solte perto do centro de quem está embaixo"
-        1 -> "1 pedra"
-        else -> "${stones.size} pedras"
-    }
-    action.onClick = { if (!dropping) { stones.clear(); hangX = -1f } }
-
-    BoxWithConstraints(Modifier.fillMaxSize().background(pal.cardBg)) {
-        val w = constraints.maxWidth.toFloat()
-        val h = constraints.maxHeight.toFloat()
-        val ground = h - with(density) { 26.dp.toPx() }
-        val hangY = with(density) { 56.dp.toPx() }
-        if (hangX < 0f) hangX = w / 2f
-        val stackH = stones.sumOf { (it.h * STACK_OVERLAP).toDouble() }.toFloat()
-        val cam by animateFloatAsState((stackH - (ground - hangY) * 0.5f).coerceAtLeast(0f), tween(500), label = "cam")
-
-        fun drop() {
-            if (dropping) { queued = true; return }
-            dropping = true
-            val stone = next.copy(x = hangX.coerceIn(next.w / 2, w - next.w / 2))
-            fallX = stone.x
-            scope.launch {
-                val restY = ground + cam - stackH - stone.h / 2
-                dropY.snapTo(hangY)
-                dropY.animateTo(restY, tween(360, easing = FastOutLinearInEasing))
-                stones.add(stone)
-                val falls = findTopple(stones)
-                if (falls != null) {
-                    val (i, dir) = falls
-                    // As pedras de cima giram pela borda da pedra i e caem.
-                    var base = stones.take(i + 1).sumOf { (it.h * STACK_OVERLAP).toDouble() }.toFloat()
-                    val moving = stones.drop(i + 1).map { s ->
-                        val heightAbove = base + s.h / 2
-                        base += s.h * STACK_OVERLAP
-                        s to heightAbove
-                    }
-                    val support = stones[i]
-                    val supportTop = stones.take(i).sumOf { (it.h * STACK_OVERLAP).toDouble() }.toFloat() + support.h
-                    topple = Topple(moving, Offset(support.x + dir * support.w / 2, supportTop), dir)
-                    repeat(stones.size - i - 1) { stones.removeAt(stones.size - 1) }
-                    sound.knock()
-                    toppleK.snapTo(0f)
-                    launch {
-                        kotlinx.coroutines.delay(260)
-                        sound.tumble()
-                        haptic(HapticKind.LONG_PRESS)
-                    }
-                    toppleK.animateTo(1f, tween(1100, easing = LinearEasing))
-                    topple = null
-                } else {
-                    sound.knock()
-                    haptic(HapticKind.CONFIRM)
-                    best = max(best, stones.size.toFloat())
-                    val (risk, dir) = riskOf(stones)
-                    val amp = 1.5f + 9f * risk.pow(2)
-                    wobble.snapTo(0f)
-                    wobble.animateTo(0f, spring(dampingRatio = 0.16f, stiffness = 60f), initialVelocity = amp * 9f * dir)
-                }
-                next = randomStone(density.density, stones.size)
-                dropping = false
-                if (queued) { queued = false; drop() } else hangX = w / 2f
-            }
-        }
-
-        Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                .semantics { contentDescription = "Pedrinhas para empilhar" }
-                .pointerInput(Unit) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown()
-                        hangX = down.position.x
-                        while (true) {
-                            val ev = awaitPointerEvent()
-                            val ch = ev.changes.firstOrNull() ?: break
-                            if (!ch.pressed) break
-                            hangX = ch.position.x
-                            ch.consume()
-                        }
-                        drop()
-                    }
-                }
-        ) {
-            val g = ground + cam
-            drawLine(Color(0xFF2C2C30), Offset(16f, g + 2f), Offset(size.width - 16f, g + 2f), strokeWidth = 2.dp.toPx())
-            val base = stones.firstOrNull()
-            val pivot = Offset(base?.x ?: (size.width / 2), g)
-            var top = g
-            rotate(wobble.value, pivot) {
-                stones.forEach { s ->
-                    drawRock(Offset(s.x, top - s.h / 2), s.w / 2, s.h / 2, s.seed, shadow = false)
-                    top -= s.h * STACK_OVERLAP
-                }
-            }
-            topple?.let { tp ->
-                val k = toppleK.value
-                val ang = tp.dir * 100f * k.pow(1.7f)
-                val pv = Offset(tp.pivot.x, g - tp.pivot.y)
-                val drop = (k - 0.45f).coerceAtLeast(0f).pow(2) * size.height * 1.6f
-                val a = (1f - (k - 0.7f).coerceAtLeast(0f) / 0.3f).coerceIn(0f, 1f)
-                translate(left = tp.dir * drop * 0.25f, top = drop) {
-                    rotate(ang, pv) {
-                        tp.stones.forEach { (s, above) -> drawRock(Offset(s.x, g - above), s.w / 2, s.h / 2, s.seed, alpha = a, shadow = false) }
-                    }
-                }
-            }
-            val sw = 1.5.dp.toPx()
-            if (!dropping) {
-                val x = hangX.coerceIn(next.w / 2, size.width - next.w / 2)
-                drawLine(
-                    pal.accent.copy(alpha = 0.55f), Offset(x, hangY + next.h / 2 + 4f), Offset(x, top - 6f),
-                    strokeWidth = sw, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 14f))
-                )
-                drawRock(Offset(x, hangY), next.w / 2, next.h / 2, next.seed, rim = Color(0xFFF2F2F2))
-            } else if (topple == null && dropY.isRunning) {
-                drawRock(Offset(fallX, dropY.value), next.w / 2, next.h / 2, next.seed, rim = Color(0xFFF2F2F2))
+private fun Chips(options: List<String>, selected: Int, pal: Pal, onPick: (Int) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEachIndexed { i, label ->
+            val sel = i == selected
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(if (sel) pal.ink else pal.cardBg)
+                    .border(1.dp, if (sel) pal.ink else Color(0xFF33333A), RoundedCornerShape(9.dp))
+                    .clickable { onPick(i) }
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Text(label, color = if (sel) Color.Black else pal.ink, fontFamily = pal.primaryFont, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             }
         }
     }
 }
 
-private fun randomStone(density: Float, level: Int): Stone {
-    val shrink = (1f - level * 0.035f).coerceAtLeast(0.55f)
-    val w = (Random.nextInt(78, 138) * shrink) * density
-    return Stone(x = 0f, w = w, h = w * Random.nextDouble(0.34, 0.48).toFloat(), seed = Random.nextInt())
+private fun DrawScope.centerText(tm: TextMeasurer, text: String, center: Offset, style: TextStyle) {
+    val r = tm.measure(text, style)
+    drawText(r, topLeft = Offset(center.x - r.size.width / 2f, center.y - r.size.height / 2f))
 }
 
-// ---------- Jogo 4: Lago ----------
+// ---------- Jogo 2: Palavra (5 letras) ----------
 
-private data class Ripple(val x: Float, val y: Float, val t0: Long, val strength: Float, val r0: Float = 0f, val echo: Boolean = false) {
-    val echoed = mutableSetOf<Int>()
+private val VERDE = Color(0xFF4E9F5D)
+private val AMARELO = Color(0xFFC29A3A)
+private val FORA_COR = Color(0xFF2A2A2F)
+
+/**
+ * Palavras de 5 letras: assets/palavras5.txt (para aceitar palpites; tirada das listas br.ispell
+ * e pythonprobr/palavras, via o pacote MIT @andsfonseca/palavras-pt-br) e
+ * assets/palavras5-respostas.txt (respostas comuns, escolhidas à mão).
+ */
+private object WordBank {
+    @Volatile var all: Map<String, String>? = null
+    @Volatile var answers: List<String> = emptyList()
+
+    fun load(context: Context) {
+        if (all != null) return
+        val words = context.assets.open("palavras5.txt").bufferedReader().readLines().filter { it.isNotBlank() }
+        answers = context.assets.open("palavras5-respostas.txt").bufferedReader().readLines().filter { it.isNotBlank() }
+        val map = HashMap<String, String>(words.size * 2)
+        for (w in words) map.putIfAbsent(WordRules.norm(w), w)
+        for (w in answers) map[WordRules.norm(w)] = w
+        all = map
+    }
 }
-
-private class Fish(var x: Float, var y: Float, var vx: Float, var vy: Float, val size: Float, val phase: Float)
-
-private data class PondRock(val fx: Float, val fy: Float, val rxDp: Float, val ryDp: Float, val seed: Int)
-
-private val pondRocks = listOf(
-    PondRock(0.22f, 0.66f, 32f, 23f, 5),
-    PondRock(0.80f, 0.46f, 23f, 17f, 9),
-    PondRock(0.56f, 0.14f, 15f, 11f, 2)
-)
 
 @Composable
-internal fun PondGame(pal: Pal, sound: WeekendSound, haptic: (HapticKind) -> Unit, action: GameAction) {
-    val density = LocalDensity.current
-    val ripples = remember { mutableStateListOf<Ripple>() }
-    var frame by remember { mutableLongStateOf(0L) }
-    var rain by remember { mutableStateOf(false) }
-    var target by remember { mutableStateOf<Offset?>(null) }
-    var fleeFrom by remember { mutableStateOf<Offset?>(null) }
-    var fleeUntil by remember { mutableLongStateOf(0L) }
-    var area by remember { mutableStateOf(Size.Zero) }
-    val rockHit = remember { mutableStateListOf(0L, 0L, 0L) }
-    val fish = remember { mutableListOf<Fish>() }
-    val speed = with(density) { 70.dp.toPx() } // px por segundo
-    val margin = with(density) { 30.dp.toPx() }
+internal fun WordGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, action: GameAction) {
+    val context = LocalContext.current
+    val prefs = remember { fdsPrefs(context) }
+    var ready by remember { mutableStateOf(WordBank.all != null) }
+    var answer by remember { mutableStateOf("") }
+    val rows = remember { mutableStateListOf<String>() }
+    var input by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    var shake by remember { mutableIntStateOf(0) }
+    val shakeX = remember { Animatable(0f) }
 
-    fun rockGeom(i: Int): Pair<Offset, Size> {
-        val r = pondRocks[i]
-        return Offset(area.width * r.fx, area.height * r.fy) to with(density) { Size(r.rxDp.dp.toPx(), r.ryDp.dp.toPx()) }
+    fun save() {
+        prefs.edit().putString("pal_resposta", answer).putString("pal_linhas", rows.joinToString(",")).apply()
     }
-
-    action.label = if (rain) "Parar a chuva" else "Chuva"
-    action.hint = "peixes vêm na onda e fogem da pedra"
-    action.onClick = { rain = !rain }
+    fun newRound() {
+        val pool = WordBank.answers
+        var next = pool.random()
+        if (pool.size > 1) while (next == answer) next = pool.random()
+        answer = next
+        rows.clear()
+        input = ""
+        message = ""
+        save()
+    }
+    val won = rows.isNotEmpty() && rows.last() == WordRules.norm(answer)
+    val over = won || rows.size >= 6
 
     LaunchedEffect(Unit) {
-        var last = 0L
-        var nextDrop = 0L
-        while (true) {
-            withFrameMillis { t ->
-                val dt = if (last == 0L) 16f else (t - last).coerceAtMost(50).toFloat()
-                last = t
-                frame = t
-                if (area.width <= 0f) return@withFrameMillis
-                if (fish.isEmpty()) {
-                    repeat(3) { i ->
-                        fish += Fish(area.width * (0.3f + 0.2f * i), area.height * (0.35f + 0.15f * i), 0.02f, 0.01f, if (i == 0) 1.2f else 0.9f, i * 2f)
-                    }
-                }
-                val now = System.currentTimeMillis()
-                val tgt = target
-                val flee = fleeFrom.takeIf { now < fleeUntil }
-                fish.forEachIndexed { i, f ->
-                    val goal = when {
-                        flee != null -> {
-                            val d = Offset(f.x - flee.x, f.y - flee.y)
-                            val len = d.getDistance().coerceAtLeast(1f)
-                            Offset(f.x + d.x / len * 300f, f.y + d.y / len * 300f)
-                        }
-                        tgt != null -> tgt + Offset((i - 1) * 40f, (i % 2) * 30f)
-                        else -> Offset(area.width * (0.5f + 0.35f * sin(t / 6000f + f.phase)), area.height * (0.5f + 0.3f * sin(t / 8000f + f.phase * 1.7f)))
-                    }
-                    val dx = goal.x - f.x
-                    val dy = goal.y - f.y
-                    val d = hypot(dx, dy).coerceAtLeast(1f)
-                    val sp = when { flee != null -> 0.22f; tgt != null -> 0.11f; else -> 0.035f }
-                    f.vx += (dx / d * sp - f.vx) * 0.03f * dt / 16f
-                    f.vy += (dy / d * sp - f.vy) * 0.03f * dt / 16f
-                    f.x = (f.x + f.vx * dt).coerceIn(margin, area.width - margin)
-                    f.y = (f.y + f.vy * dt).coerceIn(margin, area.height - margin)
-                }
-                // Onda que chega numa pedra bate e volta: nasce uma onda menor em volta da pedra.
-                val born = mutableListOf<Ripple>()
-                ripples.forEach { r ->
-                    val rad = r.r0 + (now - r.t0) / 1000f * speed
-                    for (k in pondRocks.indices) {
-                        if (k in r.echoed || r.echo || r.strength < 0.3f) continue
-                        val (c, s) = rockGeom(k)
-                        val dist = hypot(c.x - r.x, c.y - r.y)
-                        if (dist < 1f) { r.echoed += k; continue }
-                        if (rad >= dist - (s.width + s.height) / 2f) {
-                            r.echoed += k
-                            born += Ripple(c.x, c.y, now, r.strength * 0.4f, r0 = (s.width + s.height) / 2f, echo = true).also { it.echoed += k }
-                            rockHit[k] = now
-                        }
-                    }
-                }
-                ripples.addAll(born)
-                ripples.removeAll { now - it.t0 > 3200 }
-            }
-            val now = System.currentTimeMillis()
-            if (rain && now > nextDrop && area.width > 0) {
-                ripples.add(Ripple(Random.nextFloat() * area.width, Random.nextFloat() * area.height, now, 0.3f))
-                if (Random.nextInt(4) == 0) sound.note(Random.nextInt(7), 0.12f)
-                nextDrop = now + Random.nextLong(450, 1300)
-            }
-            if (target != null && ripples.none { it.strength >= 1f && now - it.t0 < 4000 }) target = null
+        withContext(Dispatchers.IO) { WordBank.load(context.applicationContext) }
+        val saved = prefs.getString("pal_resposta", null)
+        if (saved != null && WordBank.answers.contains(saved)) {
+            answer = saved
+            rows.clear()
+            rows.addAll((prefs.getString("pal_linhas", "") ?: "").split(',').filter { it.length == 5 })
+        } else newRound()
+        ready = true
+    }
+    LaunchedEffect(shake) {
+        if (shake > 0) {
+            for (x in listOf(10f, -10f, 7f, -7f, 3f, 0f)) shakeX.animateTo(x, tween(40))
         }
     }
 
-    Canvas(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFF0E0E10))
-            .semantics { contentDescription = "Lago. Toque na água ou nas pedras" }
-            .pointerInput(Unit) {
-                detectTapGestures { p ->
-                    val now = System.currentTimeMillis()
-                    val hitRock = pondRocks.indices.firstOrNull { k ->
-                        val (c, s) = rockGeom(k)
-                        val nx = (p.x - c.x) / s.width
-                        val ny = (p.y - c.y) / s.height
-                        nx * nx + ny * ny <= 1.15f
-                    }
-                    if (hitRock != null) {
-                        val (c, s) = rockGeom(hitRock)
-                        rockHit[hitRock] = now
-                        ripples.add(Ripple(c.x, c.y, now, 0.6f, r0 = (s.width + s.height) / 2f).also { it.echoed += hitRock })
-                        fleeFrom = c
-                        fleeUntil = now + 1800
-                        target = null
-                        sound.plip()
-                        haptic(HapticKind.CONFIRM)
-                    } else {
-                        ripples.add(Ripple(p.x, p.y, now, 1f))
-                        target = p
-                        fleeUntil = 0L
-                        val idx = ((p.x / size.width.toFloat()) * 7).toInt().coerceIn(0, 6)
-                        sound.note(idx, 0.55f)
-                        haptic(HapticKind.TICK)
-                    }
-                }
-            }
+    action.label = "Outra palavra"
+    action.hint = if (over) "a palavra era ${answer.uppercase()}" else "verde: lugar certo · amarelo: em outro lugar"
+    action.onClick = { buzz(Buzz.CLICK); newRound() }
+
+    fun type(c: Char) {
+        if (over || input.length >= 5) return
+        input += c
+        message = ""
+        buzz(Buzz.TICK)
+    }
+    fun erase() {
+        if (input.isEmpty()) return
+        input = input.dropLast(1)
+        message = ""
+        buzz(Buzz.TICK)
+    }
+    fun submit() {
+        if (over) return
+        if (input.length < 5) {
+            message = "faltam letras"; buzz(Buzz.ERRO); shake++; return
+        }
+        if (WordBank.all?.containsKey(input) != true) {
+            message = "não conheço essa palavra"; buzz(Buzz.ERRO); shake++; return
+        }
+        rows.add(input)
+        input = ""
+        save()
+        val marks = WordRules.score(rows.last(), answer)
+        if (marks.all { it == LetterMark.CERTA }) {
+            message = listOf("na mosca!", "isso aí!", "boa!", "acertou!", "uau!", "ufa!")[rows.size - 1]
+            buzz(Buzz.HEAVY)
+            listOf(0, 2, 4).forEachIndexed { i, n -> sound.note(n + i, 0.4f) }
+        } else {
+            buzz(Buzz.CLICK)
+            if (rows.size >= 6) message = "fica para a próxima"
+        }
+    }
+
+    // Melhor marca de cada letra para o teclado.
+    val keyMarks = HashMap<Char, LetterMark>()
+    for (r in rows) {
+        WordRules.score(r, answer).forEachIndexed { i, m ->
+            val c = r[i]
+            val prev = keyMarks[c]
+            if (prev == null || m.ordinal < prev.ordinal) keyMarks[c] = m
+        }
+    }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.fillMaxSize().padding(top = 4.dp)
     ) {
-        @Suppress("UNUSED_EXPRESSION") frame
-        if (area != size) area = size
-        val now = System.currentTimeMillis()
-        val sw = 1.5.dp.toPx()
-
-        // Ondas (por baixo das pedras e da folha).
-        ripples.forEach { r ->
-            val age = (now - r.t0) / 1000f
-            val rings = when { r.echo -> 1; r.strength >= 0.9f -> 3; else -> 2 }
-            // Eco da pedra e chuva somem mais rápido (onda menor).
-            val life = when { r.echo -> 1.1f; r.strength < 0.5f -> 1.6f; else -> 2.8f }
-            for (i in 0 until rings) {
-                val a = age - i * 0.28f
-                if (a <= 0f) continue
-                val rad = r.r0 + a * speed * (if (r.echo) 0.6f else 1f)
-                val alpha = ((1f - a / life) * 0.85f * r.strength).coerceIn(0f, 1f)
-                if (alpha > 0.01f) drawCircle(pal.ink.copy(alpha = alpha), rad, Offset(r.x, r.y), style = Stroke(sw))
-            }
+        if (!ready) {
+            Text("abrindo o dicionário…", color = pal.dim, fontFamily = pal.primaryFont, fontSize = 13.sp)
+            return@Column
         }
-
-        // Peixes.
-        fish.forEach { f ->
-            val ang = Math.toDegrees(kotlin.math.atan2(f.vy.toDouble(), f.vx.toDouble())).toFloat()
-            val c = Offset(f.x, f.y)
-            val l = 15.dp.toPx() * f.size
-            val wig = sin(now / 180f + f.phase) * 0.25f
-            rotate(ang, c) {
-                drawOval(pal.accent.copy(alpha = 0.8f), Offset(c.x - l, c.y - l * 0.36f), Size(l * 1.6f, l * 0.72f))
-                val tail = Path().apply {
-                    moveTo(c.x - l * 0.9f, c.y)
-                    lineTo(c.x - l * 1.5f, c.y - l * (0.4f + wig))
-                    lineTo(c.x - l * 1.5f, c.y + l * (0.4f - wig))
-                    close()
+        Column(
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.weight(1f).widthIn(max = 300.dp).fillMaxWidth()
+        ) {
+            for (r in 0 until 6) {
+                val submitted = rows.getOrNull(r)
+                val text = submitted ?: if (r == rows.size) input else ""
+                val marks = submitted?.let { WordRules.score(it, answer) }
+                // Mostra com acento quando a palavra existe ("LIMÃO").
+                val shown = submitted?.let { WordBank.all?.get(it)?.uppercase() } ?: text
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .offset(x = if (r == rows.size) shakeX.value.dp else 0.dp)
+                ) {
+                    for (i in 0 until 5) {
+                        val mark = marks?.get(i)
+                        val target = when (mark) {
+                            LetterMark.CERTA -> VERDE
+                            LetterMark.LUGAR -> AMARELO
+                            LetterMark.FORA -> FORA_COR
+                            null -> Color.Transparent
+                        }
+                        val bg by animateColorAsState(target, tween(260, delayMillis = if (mark != null) i * 110 else 0), label = "pal")
+                        val ch = shown.getOrNull(i)?.toString() ?: ""
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(bg)
+                                .border(
+                                    1.dp,
+                                    when {
+                                        mark != null -> Color.Transparent
+                                        ch.isNotEmpty() -> pal.muted
+                                        else -> pal.line
+                                    },
+                                    RoundedCornerShape(8.dp)
+                                )
+                        ) {
+                            Text(ch, color = pal.ink, fontFamily = pal.primaryFont, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                 }
-                drawPath(tail, pal.accent.copy(alpha = 0.65f))
             }
         }
-
-        // Folha de vitória-régia (com o corte).
-        val pad = Offset(size.width * 0.72f, size.height * 0.84f)
-        val pr = 30.dp.toPx()
-        val leaf = Path().apply {
-            moveTo(pad.x, pad.y)
-            arcTo(Rect(pad - Offset(pr, pr * 0.8f), Size(pr * 2, pr * 1.6f)), 20f, 320f, false)
-            close()
+        Text(
+            message,
+            color = pal.muted,
+            fontFamily = pal.primaryFont,
+            fontSize = 13.sp,
+            modifier = Modifier.padding(vertical = 6.dp).height(18.dp)
+        )
+        val keyRows = listOf("QWERTYUIOP", "ASDFGHJKL", "<ZXCVBNM>")
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            keyRows.forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                    if (row.length == 9) Spacer(Modifier.weight(0.5f))
+                    row.forEach { k ->
+                        val wide = k == '<' || k == '>'
+                        val mark = keyMarks[k]
+                        val bg = when (mark) {
+                            LetterMark.CERTA -> VERDE
+                            LetterMark.LUGAR -> AMARELO
+                            LetterMark.FORA -> Color(0xFF1B1B1F)
+                            null -> Color(0xFF34343A)
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(if (wide) 1.5f else 1f)
+                                .height(46.dp)
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(bg)
+                                .clickable {
+                                    when (k) {
+                                        '<' -> erase()
+                                        '>' -> submit()
+                                        else -> type(k)
+                                    }
+                                }
+                        ) {
+                            Text(
+                                when (k) { '<' -> "⌫"; '>' -> "ok"; else -> k.toString() },
+                                color = if (mark == LetterMark.FORA) pal.dim else pal.ink,
+                                fontFamily = pal.primaryFont,
+                                fontSize = if (wide) 15.sp else 16.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                    if (row.length == 9) Spacer(Modifier.weight(0.5f))
+                }
+            }
         }
-        drawPath(leaf, Color(0xFF1C211F))
-        drawPath(leaf, Color(0xFF46504B), style = Stroke(sw))
-        for (k in 0 until 5) {
-            val a = Math.toRadians((60 + k * 60).toDouble())
-            drawLine(Color(0xFF2E3633), pad, pad + Offset(cos(a).toFloat() * pr * 0.8f, sin(a).toFloat() * pr * 0.65f), strokeWidth = 1.dp.toPx())
-        }
+    }
+}
 
-        // Pedras: sólidas, por cima das ondas. Quando uma onda bate, a borda molhada brilha.
-        pondRocks.forEachIndexed { k, r ->
-            val c = Offset(size.width * r.fx, size.height * r.fy)
-            val rx = r.rxDp.dp.toPx()
-            val ry = r.ryDp.dp.toPx()
-            val hit = ((1f - (now - rockHit[k]) / 900f)).coerceIn(0f, 1f)
-            drawPath(
-                blobPath(c, rx + 4.dp.toPx(), ry + 4.dp.toPx(), r.seed),
-                pal.ink.copy(alpha = 0.12f + 0.7f * hit),
-                style = Stroke((1f + 1.5f * hit).dp.toPx())
-            )
-            drawRock(c, rx, ry, r.seed)
+// ---------- Jogo 3: Sudoku ----------
+
+private val ERRADO = Color(0xFFE0806F)
+
+@Composable
+internal fun SudokuGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, action: GameAction) {
+    val context = LocalContext.current
+    val prefs = remember { fdsPrefs(context) }
+    val scope = rememberCoroutineScope()
+    var level by remember { mutableIntStateOf(prefs.getInt("sdk_nivel", 0)) }
+    var puzzle by remember { mutableStateOf(IntArray(0)) }
+    var solution by remember { mutableStateOf(IntArray(0)) }
+    val cells = remember { mutableStateListOf<Int>() }
+    var selected by remember { mutableIntStateOf(-1) }
+    var busy by remember { mutableStateOf(false) }
+    val tm = rememberTextMeasurer()
+
+    fun encode(a: List<Int>) = a.joinToString("")
+    fun save() {
+        prefs.edit()
+            .putInt("sdk_nivel", level)
+            .putString("sdk_p", encode(puzzle.toList()))
+            .putString("sdk_s", encode(solution.toList()))
+            .putString("sdk_c", encode(cells))
+            .apply()
+    }
+    fun newGame() {
+        if (busy) return
+        busy = true
+        scope.launch {
+            val (p, s) = withContext(Dispatchers.Default) { SudokuRules.generate(if (level == 0) 40 else 32) }
+            puzzle = p
+            solution = s
+            cells.clear()
+            cells.addAll(p.toList())
+            selected = -1
+            busy = false
+            save()
+        }
+    }
+    LaunchedEffect(Unit) {
+        val p = prefs.getString("sdk_p", null)
+        val s = prefs.getString("sdk_s", null)
+        val c = prefs.getString("sdk_c", null)
+        if (p?.length == 81 && s?.length == 81 && c?.length == 81) {
+            puzzle = IntArray(81) { p[it] - '0' }
+            solution = IntArray(81) { s[it] - '0' }
+            cells.clear()
+            cells.addAll(c.map { it - '0' })
+        } else newGame()
+    }
+    val solved = cells.size == 81 && solution.size == 81 && SudokuRules.isSolved(cells.toIntArray(), solution)
+
+    action.label = "Novo jogo"
+    action.hint = when {
+        busy -> "montando…"
+        solved -> "resolvido! sem pressa, sem relógio"
+        else -> "toque numa casa e escolha o número"
+    }
+    action.onClick = { buzz(Buzz.CLICK); newGame() }
+
+    fun groupDone(idx: List<Int>) = idx.all { cells[it] == solution[it] }
+    fun put(v: Int) {
+        if (selected !in 0 until 81 || puzzle.size != 81 || puzzle[selected] != 0 || solved) return
+        val i = selected
+        cells[i] = v
+        save()
+        if (v == 0) { buzz(Buzz.TICK); return }
+        if (v != solution[i]) { buzz(Buzz.ERRO); return }
+        val r = i / 9
+        val c = i % 9
+        val row = (0 until 9).map { r * 9 + it }
+        val col = (0 until 9).map { it * 9 + c }
+        val box = (0 until 9).map { (r / 3 * 3 + it / 3) * 9 + (c / 3 * 3 + it % 3) }
+        when {
+            SudokuRules.isSolved(cells.toIntArray(), solution) -> {
+                buzz(Buzz.HEAVY); listOf(0, 2, 4, 6).forEach { sound.note(it, 0.35f) }
+            }
+            groupDone(row) || groupDone(col) || groupDone(box) -> { buzz(Buzz.CLICK); sound.note(v % 7, 0.35f) }
+            else -> buzz(Buzz.TICK)
+        }
+    }
+
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxSize()) {
+        Chips(listOf("Fácil", "Médio"), level, pal) {
+            if (it != level) { level = it; buzz(Buzz.TICK); newGame() }
+        }
+        Spacer(Modifier.height(10.dp))
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            if (cells.size == 81 && solution.size == 81) {
+                Canvas(
+                    modifier = Modifier
+                        .aspectRatio(1f)
+                        .fillMaxSize()
+                        .pointerInput(Unit) {
+                            detectTapGestures { p ->
+                                val side = min(size.width, size.height).toFloat()
+                                val c = (p.x / (side / 9)).toInt()
+                                val r = (p.y / (side / 9)).toInt()
+                                if (r in 0..8 && c in 0..8) {
+                                    selected = r * 9 + c
+                                    buzz(Buzz.TICK)
+                                }
+                            }
+                        }
+                ) {
+                    val side = min(size.width, size.height)
+                    val cell = side / 9f
+                    val selVal = if (selected >= 0) cells[selected] else 0
+                    for (i in 0 until 81) {
+                        val r = i / 9
+                        val c = i % 9
+                        val tl = Offset(c * cell, r * cell)
+                        val sr = selected / 9
+                        val sc = selected % 9
+                        val related = selected >= 0 && (r == sr || c == sc || (r / 3 == sr / 3 && c / 3 == sc / 3))
+                        val bg = when {
+                            i == selected -> pal.accent.copy(alpha = 0.28f)
+                            selVal != 0 && cells[i] == selVal -> pal.accent.copy(alpha = 0.13f)
+                            related -> Color.White.copy(alpha = 0.05f)
+                            else -> Color.Transparent
+                        }
+                        if (bg != Color.Transparent) drawRect(bg, tl, Size(cell, cell))
+                        val v = cells[i]
+                        if (v != 0) {
+                            val given = puzzle[i] != 0
+                            val color = when {
+                                given -> pal.ink
+                                v != solution[i] -> ERRADO
+                                else -> pal.accent
+                            }
+                            centerText(
+                                tm, v.toString(), tl + Offset(cell / 2, cell / 2),
+                                TextStyle(color = color, fontSize = (cell * 0.5f / density).sp, fontFamily = pal.primaryFont, fontWeight = if (given) FontWeight.Medium else FontWeight.Normal)
+                            )
+                        }
+                    }
+                    for (k in 0..9) {
+                        val thick = k % 3 == 0
+                        val w = if (thick) 2.dp.toPx() else 1.dp.toPx()
+                        val col = if (thick) Color(0xFF5A5A62) else pal.line
+                        drawLine(col, Offset(k * cell, 0f), Offset(k * cell, side), w)
+                        drawLine(col, Offset(0f, k * cell), Offset(side, k * cell), w)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+            for (v in 1..9) {
+                val done = cells.size == 81 && solution.size == 81 && (0 until 81).count { cells[it] == v && solution[it] == v } == 9
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (done) Color.Transparent else Color(0xFF2A2A30))
+                        .border(1.dp, pal.line, RoundedCornerShape(8.dp))
+                        .clickable(enabled = !done) { put(v) }
+                ) {
+                    Text(v.toString(), color = if (done) pal.dim else pal.ink, fontFamily = pal.primaryFont, fontSize = 20.sp)
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable { put(0) }
+                .padding(horizontal = 14.dp, vertical = 6.dp)
+        ) { Text("apagar", color = pal.muted, fontFamily = pal.primaryFont, fontSize = 13.sp) }
+    }
+}
+
+// ---------- Jogo 4: Somar (números que se juntam) ----------
+
+@Composable
+internal fun MergeGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, action: GameAction) {
+    val context = LocalContext.current
+    val prefs = remember { fdsPrefs(context) }
+    var cells by remember {
+        mutableStateOf(
+            prefs.getString("somar_grade", null)?.split(',')?.mapNotNull { it.toIntOrNull() }
+                ?.takeIf { it.size == 16 }?.toIntArray() ?: MergeRules.newGame()
+        )
+    }
+    var score by remember { mutableIntStateOf(prefs.getInt("somar_pontos", 0)) }
+    var best by remember { mutableIntStateOf(prefs.getInt("somar_recorde", 0)) }
+    var bump by remember { mutableIntStateOf(0) }
+    val tm = rememberTextMeasurer()
+    val pulse = remember { Animatable(1f) }
+    LaunchedEffect(bump) {
+        if (bump > 0) {
+            pulse.snapTo(0.97f)
+            pulse.animateTo(1f, tween(140))
+        }
+    }
+
+    fun save() {
+        prefs.edit()
+            .putString("somar_grade", cells.joinToString(","))
+            .putInt("somar_pontos", score)
+            .putInt("somar_recorde", best)
+            .apply()
+    }
+    val over = !MergeRules.canMove(cells)
+    action.label = "Recomeçar"
+    action.hint = if (over) "sem movimentos · $score pontos" else "$score pontos · recorde $best"
+    action.onClick = {
+        buzz(Buzz.CLICK)
+        cells = MergeRules.newGame()
+        score = 0
+        save()
+    }
+
+    fun swipe(d: Dir) {
+        val before = cells.max()
+        val m = MergeRules.move(cells, d)
+        if (!m.moved) { buzz(Buzz.TICK); return }
+        cells = MergeRules.spawn(m.cells)
+        score += m.gained
+        if (score > best) best = score
+        bump++
+        save()
+        val top = cells.max()
+        when {
+            top > before && top >= 64 -> { buzz(Buzz.HEAVY); sound.note((ln(top.toDouble()) / ln(2.0)).toInt(), 0.45f) }
+            m.merges > 0 -> { buzz(Buzz.CLICK); sound.note((ln(m.gained.toDouble() / m.merges) / ln(2.0)).toInt(), 0.25f) }
+            else -> buzz(Buzz.TICK)
+        }
+        if (!MergeRules.canMove(cells)) buzz(Buzz.ERRO)
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Canvas(
+            modifier = Modifier
+                .aspectRatio(1f)
+                .fillMaxSize()
+                .scale(pulse.value)
+                .pointerInput(Unit) {
+                    var total = Offset.Zero
+                    detectDragGestures(
+                        onDragStart = { total = Offset.Zero },
+                        onDragEnd = {
+                            val t = total
+                            val min = 40.dp.toPx()
+                            if (abs(t.x) > abs(t.y) && abs(t.x) > min) swipe(if (t.x > 0) Dir.DIR else Dir.ESQ)
+                            else if (abs(t.y) > min) swipe(if (t.y > 0) Dir.BAIXO else Dir.CIMA)
+                        }
+                    ) { ch, d -> ch.consume(); total += d }
+                }
+        ) {
+            val side = min(size.width, size.height)
+            val gap = side * 0.025f
+            val cell = (side - gap * 5) / 4f
+            drawRoundRect(Color(0xFF16161A), size = Size(side, side), cornerRadius = CornerRadius(14.dp.toPx()))
+            for (i in 0 until 16) {
+                val r = i / 4
+                val c = i % 4
+                val tl = Offset(gap + c * (cell + gap), gap + r * (cell + gap))
+                val v = cells[i]
+                val step = if (v == 0) 0f else ((ln(v.toDouble()) / ln(2.0)).toFloat() / 11f).coerceIn(0f, 1f)
+                val bg = if (v == 0) Color(0xFF222227) else lerp(Color(0xFF34343B), pal.accent, step)
+                drawRoundRect(bg, tl, Size(cell, cell), CornerRadius(10.dp.toPx()))
+                if (v != 0) {
+                    val txt = v.toString()
+                    val fs = cell * (if (txt.length <= 2) 0.42f else if (txt.length == 3) 0.34f else 0.27f)
+                    centerText(
+                        tm, txt, tl + Offset(cell / 2, cell / 2),
+                        TextStyle(color = if (step > 0.55f) Color.Black else pal.ink, fontSize = (fs / density).sp, fontFamily = pal.primaryFont, fontWeight = FontWeight.SemiBold)
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ---------- Jogo 5: Cores (ligar os pontos) ----------
+
+private val FLOW_CORES = listOf(
+    Color(0xFFE57373), Color(0xFF64B5F6), Color(0xFFFFD54F), Color(0xFF81C784),
+    Color(0xFFBA68C8), Color(0xFFFF8A65), Color(0xFF4DD0E1), Color(0xFFF48FB1)
+)
+
+@Composable
+internal fun FlowGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, action: GameAction) {
+    val context = LocalContext.current
+    val prefs = remember { fdsPrefs(context) }
+    var level by remember { mutableIntStateOf(prefs.getInt("cores_nivel", 0)) }
+    fun make(l: Int): FlowPuzzle = FlowRules.generate(5 + l, 5 + l, Random(System.nanoTime()))
+    var puzzle by remember { mutableStateOf(make(level)) }
+    val paths = remember { mutableStateListOf<List<Int>>().apply { repeat(puzzle.ends.size) { add(emptyList()) } } }
+    var celebrated by remember { mutableStateOf(false) }
+
+    fun reset(newPuzzle: Boolean) {
+        if (newPuzzle) puzzle = make(level)
+        paths.clear()
+        repeat(puzzle.ends.size) { paths.add(emptyList()) }
+        celebrated = false
+    }
+    val n = puzzle.size
+    val connected = paths.indices.count { FlowRules.connects(n, paths[it], puzzle.ends[it]) }
+    val filled = paths.sumOf { it.size }
+    val allDone = connected == puzzle.ends.size
+
+    action.label = "Outro"
+    action.hint = when {
+        allDone && filled == n * n -> "perfeito! tudo ligado e cheio"
+        allDone -> "tudo ligado! dá para encher todas as casas"
+        else -> "$connected de ${puzzle.ends.size} cores ligadas"
+    }
+    action.onClick = { buzz(Buzz.CLICK); reset(true) }
+
+    LaunchedEffect(allDone) {
+        if (allDone && !celebrated) {
+            celebrated = true
+            buzz(Buzz.HEAVY)
+            listOf(0, 2, 4).forEach { sound.note(it + 2, 0.35f); delay(90) }
+        }
+    }
+
+    fun endColor(cell: Int): Int = puzzle.ends.indexOfFirst { it.first == cell || it.second == cell }
+    fun pathColor(cell: Int): Int = paths.indexOfFirst { cell in it }
+
+    var drawing by remember { mutableIntStateOf(-1) }
+
+    fun start(cell: Int) {
+        val e = endColor(cell)
+        if (e >= 0) {
+            paths[e] = listOf(cell)
+            drawing = e
+            buzz(Buzz.TICK)
+            return
+        }
+        val p = pathColor(cell)
+        if (p >= 0) {
+            val path = paths[p]
+            paths[p] = path.subList(0, path.indexOf(cell) + 1).toList()
+            drawing = p
+            buzz(Buzz.TICK)
+        } else drawing = -1
+    }
+    fun extend(cell: Int) {
+        val k = drawing
+        if (k < 0) return
+        val path = paths[k]
+        if (path.isEmpty() || path.last() == cell) return
+        val at = path.indexOf(cell)
+        if (at >= 0) {
+            // Voltando pelo próprio caminho.
+            paths[k] = path.subList(0, at + 1).toList()
+            buzz(Buzz.TICK)
+            return
+        }
+        if (!FlowRules.adjacent(n, path.last(), cell)) return
+        if (FlowRules.connects(n, path, puzzle.ends[k])) return
+        val e = endColor(cell)
+        if (e >= 0 && e != k) return
+        val start = path.first()
+        val target = if (puzzle.ends[k].first == start) puzzle.ends[k].second else puzzle.ends[k].first
+        if (e == k && cell != target) return
+        // Corta outra cor que estava no caminho.
+        val other = pathColor(cell)
+        if (other >= 0 && other != k) {
+            val op = paths[other]
+            paths[other] = op.subList(0, op.indexOf(cell)).toList()
+        }
+        paths[k] = path + cell
+        if (cell == target) {
+            buzz(Buzz.CLICK)
+            sound.note(k, 0.35f)
+        } else buzz(Buzz.TICK)
+    }
+
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxSize()) {
+        Chips(listOf("5×5", "6×6", "7×7"), level, pal) {
+            if (it != level) {
+                level = it
+                prefs.edit().putInt("cores_nivel", it).apply()
+                buzz(Buzz.TICK)
+                reset(true)
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Canvas(
+                modifier = Modifier
+                    .aspectRatio(1f)
+                    .fillMaxSize()
+                    .pointerInput(puzzle) {
+                        awaitEachGesture {
+                            val side = min(size.width, size.height).toFloat()
+                            val cs = side / n
+                            fun cellAt(p: Offset): Int {
+                                val c = (p.x / cs).toInt()
+                                val r = (p.y / cs).toInt()
+                                return if (r in 0 until n && c in 0 until n && p.x >= 0 && p.y >= 0) r * n + c else -1
+                            }
+                            val down = awaitFirstDown()
+                            val c0 = cellAt(down.position)
+                            if (c0 >= 0) start(c0)
+                            while (true) {
+                                val ev = awaitPointerEvent()
+                                val ch = ev.changes.firstOrNull() ?: break
+                                if (!ch.pressed) break
+                                ch.consume()
+                                val c = cellAt(ch.position)
+                                if (c >= 0) extend(c)
+                            }
+                            drawing = -1
+                        }
+                    }
+            ) {
+                val side = min(size.width, size.height)
+                val cs = side / n
+                fun center(i: Int) = Offset((i % n + 0.5f) * cs, (i / n + 0.5f) * cs)
+                drawRoundRect(Color(0xFF141417), size = Size(side, side), cornerRadius = CornerRadius(12.dp.toPx()))
+                paths.forEachIndexed { k, path ->
+                    val col = FLOW_CORES[k % FLOW_CORES.size]
+                    path.forEach { i -> drawRect(col.copy(alpha = 0.16f), Offset((i % n) * cs, (i / n) * cs), Size(cs, cs)) }
+                }
+                for (k in 1 until n) {
+                    drawLine(pal.line, Offset(k * cs, 0f), Offset(k * cs, side), 1.dp.toPx())
+                    drawLine(pal.line, Offset(0f, k * cs), Offset(side, k * cs), 1.dp.toPx())
+                }
+                paths.forEachIndexed { k, path ->
+                    if (path.size < 2) return@forEachIndexed
+                    val col = FLOW_CORES[k % FLOW_CORES.size]
+                    val p = Path().apply {
+                        val s = center(path[0]); moveTo(s.x, s.y)
+                        path.drop(1).forEach { val c = center(it); lineTo(c.x, c.y) }
+                    }
+                    drawPath(p, col, style = Stroke(cs * 0.32f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                }
+                puzzle.ends.forEachIndexed { k, (a, b) ->
+                    val col = FLOW_CORES[k % FLOW_CORES.size]
+                    val ok = FlowRules.connects(n, paths[k], puzzle.ends[k])
+                    listOf(a, b).forEach { i ->
+                        drawCircle(col, cs * 0.34f, center(i))
+                        if (ok) drawCircle(Color.White.copy(alpha = 0.55f), cs * 0.1f, center(i))
+                    }
+                }
+            }
         }
     }
 }

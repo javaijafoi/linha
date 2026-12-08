@@ -617,8 +617,13 @@ class MainActivity : ComponentActivity() {
                             onHomeGesture = { action -> executeHomeGesture(action) },
                             onOpenSettings = { screen = Screen.SETTINGS },
                             onOpenWeekend = {
+                                // Switch do topo: liga ou desliga o modo de verdade.
+                                val t = System.currentTimeMillis()
+                                val on = dev.javaijafoi.linha.data.Weekend.isActive(t, settings)
+                                settingsStore.update { dev.javaijafoi.linha.data.Weekend.setManual(!on, t, it) }
                                 weekendPaused = false
-                                weekendPeek = true
+                                weekendPeek = false
+                                nowMs = t
                             },
                             onOpenUpdate = { dev.javaijafoi.linha.data.UpdateManager.downloadAndInstall(this@MainActivity) },
                             onOpenClock = { openClockApp() },

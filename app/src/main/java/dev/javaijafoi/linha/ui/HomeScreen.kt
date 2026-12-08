@@ -56,6 +56,7 @@ import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Weekend
+import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -144,7 +145,7 @@ data class HomeActions(
     val onOpenDrawer: () -> Unit,
     val onHomeGesture: (HomeGestureAction) -> Unit,
     val onOpenSettings: () -> Unit,
-    /** Abre o modo fim de semana agora, sem mexer no agendamento. */
+    /** Switch do topo: liga/desliga o modo fim de semana. */
     val onOpenWeekend: () -> Unit = {},
     val onOpenClock: () -> Unit,
     val onOpenCalendar: (CalEvent?) -> Unit,
@@ -407,6 +408,7 @@ fun HomeScreen(
                 },
                 onOpenSettings = actions.onOpenSettings,
                 onOpenWeekend = actions.onOpenWeekend,
+                weekendOn = dev.javaijafoi.linha.data.Weekend.isActive(data.nowMs, settings),
                 onOpenDiscover = if (settings.discoverButton) {
                     { actions.onHomeGesture(HomeGestureAction.DISCOVER) }
                 } else null
@@ -1276,6 +1278,7 @@ private fun HomeHeader(
     onToggleMonth: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenWeekend: () -> Unit,
+    weekendOn: Boolean,
     onOpenDiscover: (() -> Unit)? = null
 ) {
     val timeStr = formatHHmm(nowMs)
@@ -1354,14 +1357,7 @@ private fun HomeHeader(
                             .clickable { onOpenDiscover() }
                     )
                 }
-                Icon(
-                    imageVector = Icons.Rounded.Weekend,
-                    contentDescription = "Modo fim de semana",
-                    tint = pal.dim.copy(alpha = 0.7f),
-                    modifier = Modifier
-                        .size(20.dp)
-                        .clickable { onOpenWeekend() }
-                )
+                WeekendSwitch(weekendOn, pal, 20.dp, onOpenWeekend)
                 Icon(
                     imageVector = Icons.Rounded.Settings,
                     contentDescription = "Ajustes",
@@ -1411,15 +1407,7 @@ private fun HomeHeader(
                             .clickable { onOpenDiscover() }
                     )
                 }
-                Icon(
-                    imageVector = Icons.Rounded.Weekend,
-                    contentDescription = "Modo fim de semana",
-                    tint = pal.dim.copy(alpha = 0.7f),
-                    modifier = Modifier
-                        .padding(top = 2.dp)
-                        .size(18.dp)
-                        .clickable { onOpenWeekend() }
-                )
+                WeekendSwitch(weekendOn, pal, 18.dp, onOpenWeekend, Modifier.padding(top = 2.dp))
                 Icon(
                     imageVector = Icons.Rounded.Settings,
                     contentDescription = "Ajustes",
@@ -1430,6 +1418,49 @@ private fun HomeHeader(
                         .clickable { onOpenSettings() }
                 )
             }
+        }
+    }
+}
+
+/** Switch pequeno do modo fim de semana no topo da home: sofá + chave liga/desliga. */
+@Composable
+private fun WeekendSwitch(
+    on: Boolean,
+    pal: Pal,
+    iconSize: androidx.compose.ui.unit.Dp,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val knob by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, label = "fdsKnob")
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable { onToggle() }
+            .padding(horizontal = 2.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Weekend,
+            contentDescription = if (on) "Modo fim de semana ligado" else "Modo fim de semana desligado",
+            tint = if (on) pal.accent else pal.dim.copy(alpha = 0.7f),
+            modifier = Modifier.size(iconSize)
+        )
+        Spacer(Modifier.width(4.dp))
+        Box(
+            modifier = Modifier
+                .width(24.dp)
+                .height(14.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(if (on) pal.accent.copy(alpha = 0.85f) else pal.line)
+        ) {
+            Box(
+                Modifier
+                    .padding(2.dp)
+                    .offset(x = 10.dp * knob)
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(if (on) Color.Black else pal.muted)
+            )
         }
     }
 }

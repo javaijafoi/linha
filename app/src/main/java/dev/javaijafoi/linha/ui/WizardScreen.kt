@@ -674,7 +674,7 @@ internal val WIZARD_TIPS = listOf(
     "Deslize para cima: gaveta de apps.",
     "Segure na home: Ajustes.",
     "Segure um app: fixar no rodapé ou trocar o ícone.",
-    "O sofá no topo abre o modo fim de semana."
+    "O sofá no topo liga e desliga o modo fim de semana."
 )
 
 /** Último passo ("Tudo pronto!"); os passos vão de 0 até ele. */

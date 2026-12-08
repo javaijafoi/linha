@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Weekend
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -143,6 +144,8 @@ data class HomeActions(
     val onOpenDrawer: () -> Unit,
     val onHomeGesture: (HomeGestureAction) -> Unit,
     val onOpenSettings: () -> Unit,
+    /** Abre o modo fim de semana agora, sem mexer no agendamento. */
+    val onOpenWeekend: () -> Unit = {},
     val onOpenClock: () -> Unit,
     val onOpenCalendar: (CalEvent?) -> Unit,
     val onDismissNotif: (NotifItem) -> Unit,
@@ -403,6 +406,7 @@ fun HomeScreen(
                     monthExpanded = !monthExpanded
                 },
                 onOpenSettings = actions.onOpenSettings,
+                onOpenWeekend = actions.onOpenWeekend,
                 onOpenDiscover = if (settings.discoverButton) {
                     { actions.onHomeGesture(HomeGestureAction.DISCOVER) }
                 } else null
@@ -1123,7 +1127,23 @@ fun HomeScreen(
                 }
             }
         } else {
-        // Optional footer favorites (default is NENHUM)
+        // Rodapé ligado mas vazio: uma frase pequena para escolher os apps.
+        if (settings.favMode != FavMode.NENHUM && data.dock.isEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "+ escolher apps do rodapé",
+                color = pal.dim,
+                fontFamily = pal.primaryFont,
+                fontSize = 11.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { actions.onOpenSettings() }
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            )
+        }
+        // Rodapé com apps (o padrão é "5 ícones"; "Sem ícones" esconde de propósito)
         if (settings.favMode != FavMode.NENHUM && data.dock.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))
             when (settings.favMode) {
@@ -1255,6 +1275,7 @@ private fun HomeHeader(
     onOpenClock: () -> Unit,
     onToggleMonth: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenWeekend: () -> Unit,
     onOpenDiscover: (() -> Unit)? = null
 ) {
     val timeStr = formatHHmm(nowMs)
@@ -1334,6 +1355,14 @@ private fun HomeHeader(
                     )
                 }
                 Icon(
+                    imageVector = Icons.Rounded.Weekend,
+                    contentDescription = "Modo fim de semana",
+                    tint = pal.dim.copy(alpha = 0.7f),
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clickable { onOpenWeekend() }
+                )
+                Icon(
                     imageVector = Icons.Rounded.Settings,
                     contentDescription = "Ajustes",
                     tint = pal.dim.copy(alpha = 0.7f),
@@ -1382,6 +1411,15 @@ private fun HomeHeader(
                             .clickable { onOpenDiscover() }
                     )
                 }
+                Icon(
+                    imageVector = Icons.Rounded.Weekend,
+                    contentDescription = "Modo fim de semana",
+                    tint = pal.dim.copy(alpha = 0.7f),
+                    modifier = Modifier
+                        .padding(top = 2.dp)
+                        .size(18.dp)
+                        .clickable { onOpenWeekend() }
+                )
                 Icon(
                     imageVector = Icons.Rounded.Settings,
                     contentDescription = "Ajustes",

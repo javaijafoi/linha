@@ -1121,7 +1121,7 @@ private fun WeekendSettings(
         onUpdate { it.copy(weekendFooter = v) }
     }
     Text(
-        text = "Só a agenda, o clima e as notificações saem da home. Em \"Só ícones no canto\", a barra de busca some e os ícones do rodapé ficam pequenos no canto; deslizar para cima abre a gaveta. Para sair antes da hora, segure o relógio. As notificações somem só do Linha: o Android continua avisando como sempre (para silenciar tudo, use o Não perturbe do sistema). Os jogos funcionam sem internet e não guardam placar.",
+        text = "Só a agenda, o clima e as notificações saem da home. Em \"Só ícones no canto\", a barra de busca some e os ícones do rodapé ficam pequenos no canto; deslizar para cima abre a gaveta. Segurar o relógio só sai até a tela apagar; para desligar de verdade, use \"Ligar agora\" aqui. O sofá no topo da home abre o modo a qualquer hora. As notificações somem só do Linha: o Android continua avisando como sempre (para silenciar tudo, use o Não perturbe do sistema). Os jogos funcionam sem internet e não guardam placar.",
         color = pal.dim,
         fontSize = 12.sp
     )

@@ -116,6 +116,7 @@ private val ptBrLocale = Locale("pt", "BR")
 fun WeekendContent(
     settings: LauncherSettings,
     untilMs: Long?,
+    peek: Boolean = false,
     onExit: () -> Unit,
     onOpenSettings: () -> Unit,
     onGameOpenChanged: (Boolean) -> Unit
@@ -153,6 +154,7 @@ fun WeekendContent(
                 pal = pal,
                 nowMs = now,
                 untilMs = untilMs,
+                peek = peek,
                 haptic = haptic,
                 onPick = { gameKey = it.name },
                 onExit = onExit,
@@ -187,6 +189,7 @@ private fun WeekendHome(
     pal: Pal,
     nowMs: Long,
     untilMs: Long?,
+    peek: Boolean,
     haptic: (HapticKind) -> Unit,
     onPick: (FdsGame) -> Unit,
     onExit: () -> Unit,
@@ -261,7 +264,7 @@ private fun WeekendHome(
                     Box(Modifier.size(8.dp).clip(CircleShape).background(pal.accent))
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = if (hold.value > 0f) "continue segurando para voltar à semana" else weekendUntilText(nowMs, untilMs),
+                        text = if (hold.value > 0f) "continue segurando…" else if (peek) "de boa por um tempinho" else weekendUntilText(nowMs, untilMs),
                         color = pal.muted,
                         fontFamily = pal.primaryFont,
                         fontSize = 14.sp
@@ -269,7 +272,8 @@ private fun WeekendHome(
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "segure o relógio para voltar à semana",
+                    text = if (peek) "segure o relógio para voltar à semana"
+                    else "segure o relógio para espiar a semana",
                     color = pal.dim,
                     fontFamily = pal.primaryFont,
                     fontSize = 12.sp

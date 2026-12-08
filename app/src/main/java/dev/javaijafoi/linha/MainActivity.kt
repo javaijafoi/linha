@@ -162,6 +162,10 @@ class MainActivity : ComponentActivity() {
             var resumeTick by remember { mutableLongStateOf(0L) }
             var lastMuted by remember { mutableStateOf<Pair<String, String>?>(null) }
             var weekendGameOpen by remember { mutableStateOf(false) }
+            // Segurar o relógio só pausa o modo até a tela apagar; o atalho da home abre o modo
+            // sem ligar o agendamento. Os dois somem quando a tela apaga.
+            var weekendPaused by remember { mutableStateOf(false) }
+            var weekendPeek by remember { mutableStateOf(false) }
             val updateState by dev.javaijafoi.linha.data.UpdateManager.state.collectAsState()
             LaunchedEffect(resumeTick) { dev.javaijafoi.linha.data.UpdateManager.check() }
             // Botão Início volta sempre para a home (menos durante o assistente).
@@ -371,10 +375,27 @@ class MainActivity : ComponentActivity() {
                     IntentFilter(AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED),
                     ContextCompat.RECEIVER_NOT_EXPORTED
                 )
+                val screenOffReceiver = object : BroadcastReceiver() {
+                    override fun onReceive(context: Context?, intent: Intent?) {
+                        weekendPaused = false
+                        weekendPeek = false
+                        weekendGameOpen = false
+                    }
+                }
+                ContextCompat.registerReceiver(
+                    this@MainActivity,
+                    screenOffReceiver,
+                    IntentFilter(Intent.ACTION_SCREEN_OFF),
+                    ContextCompat.RECEIVER_NOT_EXPORTED
+                )
                 onDispose {
                     lifecycleOwner.lifecycle.removeObserver(observer)
                     try {
                         unregisterReceiver(receiver)
+                    } catch (_: Throwable) {
+                    }
+                    try {
+                        unregisterReceiver(screenOffReceiver)
                     } catch (_: Throwable) {
                     }
                 }
@@ -555,7 +576,9 @@ class MainActivity : ComponentActivity() {
                 }
 
                 Screen.HOME -> {
-                    val weekendOn = dev.javaijafoi.linha.data.Weekend.isActive(nowMs, settings)
+                    val weekendScheduled = dev.javaijafoi.linha.data.Weekend.isActive(nowMs, settings)
+                    if (!weekendScheduled && weekendPaused) weekendPaused = false
+                    val weekendOn = (weekendScheduled && !weekendPaused) || weekendPeek
                     HomeScreen(
                         settings = settings,
                         data = HomeData(
@@ -593,6 +616,10 @@ class MainActivity : ComponentActivity() {
                             onOpenDrawer = { screen = Screen.DRAWER },
                             onHomeGesture = { action -> executeHomeGesture(action) },
                             onOpenSettings = { screen = Screen.SETTINGS },
+                            onOpenWeekend = {
+                                weekendPaused = false
+                                weekendPeek = true
+                            },
                             onOpenUpdate = { dev.javaijafoi.linha.data.UpdateManager.downloadAndInstall(this@MainActivity) },
                             onOpenClock = { openClockApp() },
                             onOpenCalendar = { ev -> openCalendarApp(ev) },
@@ -637,11 +664,12 @@ class MainActivity : ComponentActivity() {
                             {
                                 dev.javaijafoi.linha.ui.WeekendContent(
                                     settings = settings,
-                                    untilMs = dev.javaijafoi.linha.data.Weekend.activeUntil(nowMs, settings),
+                                    untilMs = if (weekendScheduled) dev.javaijafoi.linha.data.Weekend.activeUntil(nowMs, settings) else null,
+                                    peek = !weekendScheduled,
                                     onExit = {
-                                        val t = System.currentTimeMillis()
-                                        settingsStore.update { dev.javaijafoi.linha.data.Weekend.setManual(false, t, it) }
-                                        nowMs = t
+                                        if (weekendScheduled) weekendPaused = true
+                                        weekendPeek = false
+                                        weekendGameOpen = false
                                     },
                                     onOpenSettings = { screen = Screen.SETTINGS },
                                     onGameOpenChanged = { weekendGameOpen = it }

@@ -127,7 +127,7 @@ enum class TomorrowMode(val key: String, val label: String) {
 }
 
 enum class FavMode(val key: String, val label: String) {
-    NENHUM("nenhum", "Nenhum"),
+    NENHUM("nenhum", "Sem ícones"),
     NOMES("nomes", "3 nomes"),
     ICONES("icones", "5 ícones");
 
@@ -287,7 +287,7 @@ data class LauncherSettings(
     val pastHours: Int = 3,
     val groupNotifs: Boolean = true,
     val tomorrowMode: TomorrowMode = TomorrowMode.NOITE,
-    val favMode: FavMode = FavMode.NENHUM,
+    val favMode: FavMode = FavMode.ICONES,
     val searchBarMode: SearchBarMode = SearchBarMode.BARRA,
     val drawerFormat: DrawerFormat = DrawerFormat.LISTA,
     val defaultDrawerTab: DrawerTab = DrawerTab.FAV,
@@ -389,7 +389,7 @@ class SettingsStore(context: Context) {
             pastHours = prefs.getInt("past_hours", 3).coerceIn(1, 12),
             groupNotifs = prefs.getBoolean("group_notifs", true),
             tomorrowMode = TomorrowMode.fromKey(prefs.getString("tomorrow_mode", null)),
-            favMode = FavMode.fromKey(prefs.getString("fav_mode", null)),
+            favMode = FavMode.fromKey(prefs.getString("fav_mode", FavMode.ICONES.key)),
             searchBarMode = SearchBarMode.fromKey(prefs.getString("search_bar_mode", null)),
             drawerFormat = DrawerFormat.fromKey(prefs.getString("drawer_format", null)),
             defaultDrawerTab = DrawerTab.fromKey(prefs.getString("default_drawer_tab", null)),

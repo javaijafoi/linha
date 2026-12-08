@@ -442,7 +442,7 @@ private fun BubblesGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, act
     action.label = "Folha nova"
     val context = LocalContext.current
     var popTotal by remember { mutableIntStateOf(FdsScore.get(context, FdsGame.BOLHAS).total) }
-    action.hint = "${pts(popTotal)} estouradas no total"
+    action.hint = (if (popTotal == 1) "1 estourada" else "${pts(popTotal)} estouradas") + " no total"
     action.onClick = { newSheet(); buzz(Buzz.CLICK) }
 
     // Anima o "murchar" das bolhas e troca a folha quando acaba.

@@ -201,15 +201,17 @@ object FdsScore {
     fun grandTotal(context: Context) = FdsGame.entries.sumOf { get(context, it).total }
 }
 
+private fun pl(n: Int, one: String, many: String) = "${pts(n)} " + if (n == 1) one else many
+
 internal fun pts(n: Int): String = String.format(java.util.Locale("pt", "BR"), "%,d", n)
 
 /** Linha curta do placar histórico para o cartão do jogo (null se nunca jogou). */
 internal fun statsLine(g: FdsGame, s: FdsStats): String? = when (g) {
-    FdsGame.BOLHAS -> if (s.total == 0) null else "${pts(s.total)} estouradas"
-    FdsGame.PALAVRA -> if (s.plays == 0) null else "${pts(s.wins)} acertos · seq. ${s.streak}"
-    FdsGame.SUDOKU -> if (s.wins == 0) null else "${pts(s.wins)} resolvidos · ${pts(s.total)} pts"
+    FdsGame.BOLHAS -> if (s.total == 0) null else pl(s.total, "estourada", "estouradas")
+    FdsGame.PALAVRA -> if (s.plays == 0) null else pl(s.wins, "acerto", "acertos") + " · seq. ${s.streak}"
+    FdsGame.SUDOKU -> if (s.wins == 0) null else pl(s.wins, "resolvido", "resolvidos") + " · ${pts(s.total)} pts"
     FdsGame.SOMAR -> if (s.best == 0) null else "recorde ${pts(s.best)}"
-    FdsGame.CORES -> if (s.wins == 0) null else "${pts(s.wins)} ligados · ${pts(s.total)} pts"
+    FdsGame.CORES -> if (s.wins == 0) null else pl(s.wins, "ligado", "ligados") + " · ${pts(s.total)} pts"
 }
 
 @Composable
@@ -309,7 +311,7 @@ internal fun WordGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, actio
 
     action.label = "Outra palavra"
     action.hint = if (over) "era ${answer.uppercase()} · ${pts(stats.total)} pts no total"
-    else "${pts(stats.wins)} acertos · sequência ${stats.streak} (recorde ${stats.bestStreak})"
+    else pl(stats.wins, "acerto", "acertos") + " · sequência ${stats.streak} (recorde ${stats.bestStreak})"
     action.onClick = { buzz(Buzz.CLICK); newRound() }
 
     fun type(c: Char) {
@@ -532,7 +534,7 @@ internal fun SudokuGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, act
     action.label = "Novo jogo"
     action.hint = when {
         busy -> "montando…"
-        solved -> "resolvido! ${pts(stats.wins)} resolvidos · ${pts(stats.total)} pts"
+        solved -> "resolvido! " + pl(stats.wins, "resolvido", "resolvidos") + " · ${pts(stats.total)} pts"
         else -> "vale ${worth()} pts · ${pts(stats.total)} no total"
     }
     action.onClick = { buzz(Buzz.CLICK); newGame() }

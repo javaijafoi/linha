@@ -1,7 +1,11 @@
 package dev.javaijafoi.linha.ui
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.os.Build
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
+import android.os.VibratorManager
 import android.os.Vibrator
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -85,29 +89,128 @@ import kotlin.random.Random
 enum class Buzz { TICK, CLICK, HEAVY, ERRO }
 
 /**
- * Vibração direta pelo motor do celular, com efeitos prontos do Android. Não depende da
- * "vibração ao tocar" do sistema (que no HyperOS costuma vir fraca ou desligada).
+ * Vibração direta pelo motor do celular, com duração e força próprias e marcada como vibração
+ * de mídia/jogo. Assim não depende da "vibração ao tocar" do sistema, que o HyperOS desliga ou
+ * corta (efeitos prontos do Android também somem em alguns Xiaomi).
  */
 @Composable
 fun rememberBuzz(enabled: Boolean): (Buzz) -> Unit {
     val context = LocalContext.current
-    val vib = remember(context) { context.getSystemService(Vibrator::class.java) }
+    val vib = remember(context) { gameVibrator(context) }
     return remember(vib, enabled) {
-        { b ->
-            if (enabled && vib != null && vib.hasVibrator()) {
-                val effect = when (b) {
-                    Buzz.TICK -> VibrationEffect.EFFECT_TICK
-                    Buzz.CLICK -> VibrationEffect.EFFECT_CLICK
-                    Buzz.HEAVY -> VibrationEffect.EFFECT_HEAVY_CLICK
-                    Buzz.ERRO -> VibrationEffect.EFFECT_DOUBLE_CLICK
-                }
-                runCatching { vib.vibrate(VibrationEffect.createPredefined(effect)) }
-            }
-        }
+        { b -> if (enabled && vib != null && vib.hasVibrator()) runCatching { gameVibrate(vib, b) } }
+    }
+}
+
+private fun gameVibrator(context: Context): Vibrator? =
+    if (Build.VERSION.SDK_INT >= 31) {
+        context.getSystemService(VibratorManager::class.java)?.defaultVibrator
+    } else {
+        context.getSystemService(Vibrator::class.java)
+    }
+
+private fun gameVibrate(vib: Vibrator, b: Buzz) {
+    val amp = vib.hasAmplitudeControl()
+    fun a(v: Int) = if (amp) v else VibrationEffect.DEFAULT_AMPLITUDE
+    val effect = when (b) {
+        Buzz.TICK -> VibrationEffect.createOneShot(20, a(120))
+        Buzz.CLICK -> VibrationEffect.createOneShot(32, a(200))
+        Buzz.HEAVY -> VibrationEffect.createOneShot(55, a(255))
+        Buzz.ERRO -> VibrationEffect.createWaveform(longArrayOf(0, 28, 70, 28), intArrayOf(0, a(200), 0, a(200)), -1)
+    }
+    if (Build.VERSION.SDK_INT >= 33) {
+        vib.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_MEDIA))
+    } else {
+        @Suppress("DEPRECATION")
+        vib.vibrate(
+            effect,
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_GAME)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+        )
     }
 }
 
 private fun fdsPrefs(context: Context) = context.getSharedPreferences("linha_fds", Context.MODE_PRIVATE)
+
+/** Placar histórico de um jogo (fica só no celular). */
+data class FdsStats(
+    val total: Int = 0,
+    val best: Int = 0,
+    val wins: Int = 0,
+    val plays: Int = 0,
+    val streak: Int = 0,
+    val bestStreak: Int = 0
+)
+
+/** Pontuação local dos jogos do modo fim de semana, em SharedPreferences "linha_fds". */
+object FdsScore {
+    private fun k(g: FdsGame, f: String) = "placar_${g.name.lowercase()}_$f"
+
+    fun get(context: Context, g: FdsGame): FdsStats {
+        val p = fdsPrefs(context)
+        return FdsStats(
+            total = p.getInt(k(g, "total"), 0),
+            best = p.getInt(k(g, "recorde"), if (g == FdsGame.SOMAR) p.getInt("somar_recorde", 0) else 0),
+            wins = p.getInt(k(g, "vitorias"), 0),
+            plays = p.getInt(k(g, "partidas"), 0),
+            streak = p.getInt(k(g, "sequencia"), 0),
+            bestStreak = p.getInt(k(g, "melhor_sequencia"), 0)
+        )
+    }
+
+    /** Fecha uma partida: soma os pontos, conta vitória/derrota e atualiza recorde e sequência. */
+    fun finish(context: Context, g: FdsGame, points: Int, win: Boolean): FdsStats {
+        val s = get(context, g)
+        val streak = if (win) s.streak + 1 else 0
+        val n = FdsStats(
+            total = s.total + points,
+            best = maxOf(s.best, points),
+            wins = s.wins + if (win) 1 else 0,
+            plays = s.plays + 1,
+            streak = streak,
+            bestStreak = maxOf(s.bestStreak, streak)
+        )
+        save(context, g, n)
+        return n
+    }
+
+    /** Pontos soltos (bolhas): só soma no total. */
+    fun addPoints(context: Context, g: FdsGame, points: Int) {
+        val s = get(context, g)
+        save(context, g, s.copy(total = s.total + points))
+    }
+
+    fun bumpBest(context: Context, g: FdsGame, value: Int) {
+        val s = get(context, g)
+        if (value > s.best) save(context, g, s.copy(best = value))
+    }
+
+    private fun save(context: Context, g: FdsGame, s: FdsStats) {
+        fdsPrefs(context).edit()
+            .putInt(k(g, "total"), s.total)
+            .putInt(k(g, "recorde"), s.best)
+            .putInt(k(g, "vitorias"), s.wins)
+            .putInt(k(g, "partidas"), s.plays)
+            .putInt(k(g, "sequencia"), s.streak)
+            .putInt(k(g, "melhor_sequencia"), s.bestStreak)
+            .apply()
+    }
+
+    fun grandTotal(context: Context) = FdsGame.entries.sumOf { get(context, it).total }
+}
+
+internal fun pts(n: Int): String = String.format(java.util.Locale("pt", "BR"), "%,d", n)
+
+/** Linha curta do placar histórico para o cartão do jogo (null se nunca jogou). */
+internal fun statsLine(g: FdsGame, s: FdsStats): String? = when (g) {
+    FdsGame.BOLHAS -> if (s.total == 0) null else "${pts(s.total)} estouradas"
+    FdsGame.PALAVRA -> if (s.plays == 0) null else "${pts(s.wins)} acertos · seq. ${s.streak}"
+    FdsGame.SUDOKU -> if (s.wins == 0) null else "${pts(s.wins)} resolvidos · ${pts(s.total)} pts"
+    FdsGame.SOMAR -> if (s.best == 0) null else "recorde ${pts(s.best)}"
+    FdsGame.CORES -> if (s.wins == 0) null else "${pts(s.wins)} ligados · ${pts(s.total)} pts"
+}
 
 @Composable
 private fun Chips(options: List<String>, selected: Int, pal: Pal, onPick: (Int) -> Unit) {
@@ -169,6 +272,7 @@ internal fun WordGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, actio
     var input by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var shake by remember { mutableIntStateOf(0) }
+    var stats by remember { mutableStateOf(FdsScore.get(context, FdsGame.PALAVRA)) }
     val shakeX = remember { Animatable(0f) }
 
     fun save() {
@@ -204,7 +308,8 @@ internal fun WordGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, actio
     }
 
     action.label = "Outra palavra"
-    action.hint = if (over) "a palavra era ${answer.uppercase()}" else "verde: lugar certo · amarelo: em outro lugar"
+    action.hint = if (over) "era ${answer.uppercase()} · ${pts(stats.total)} pts no total"
+    else "${pts(stats.wins)} acertos · sequência ${stats.streak} (recorde ${stats.bestStreak})"
     action.onClick = { buzz(Buzz.CLICK); newRound() }
 
     fun type(c: Char) {
@@ -232,12 +337,17 @@ internal fun WordGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, actio
         save()
         val marks = WordRules.score(rows.last(), answer)
         if (marks.all { it == LetterMark.CERTA }) {
-            message = listOf("na mosca!", "isso aí!", "boa!", "acertou!", "uau!", "ufa!")[rows.size - 1]
+            val got = (7 - rows.size) * 10
+            stats = FdsScore.finish(context, FdsGame.PALAVRA, got, win = true)
+            message = listOf("na mosca!", "isso aí!", "boa!", "acertou!", "uau!", "ufa!")[rows.size - 1] + " +$got pontos"
             buzz(Buzz.HEAVY)
             listOf(0, 2, 4).forEachIndexed { i, n -> sound.note(n + i, 0.4f) }
         } else {
             buzz(Buzz.CLICK)
-            if (rows.size >= 6) message = "fica para a próxima"
+            if (rows.size >= 6) {
+                stats = FdsScore.finish(context, FdsGame.PALAVRA, 0, win = false)
+                message = "fica para a próxima"
+            }
         }
     }
 
@@ -376,7 +486,10 @@ internal fun SudokuGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, act
     val cells = remember { mutableStateListOf<Int>() }
     var selected by remember { mutableIntStateOf(-1) }
     var busy by remember { mutableStateOf(false) }
+    var errors by remember { mutableIntStateOf(prefs.getInt("sdk_erros", 0)) }
+    var stats by remember { mutableStateOf(FdsScore.get(context, FdsGame.SUDOKU)) }
     val tm = rememberTextMeasurer()
+    fun worth() = ((if (level == 0) 100 else 200) - errors * 10).coerceAtLeast(20)
 
     fun encode(a: List<Int>) = a.joinToString("")
     fun save() {
@@ -398,6 +511,8 @@ internal fun SudokuGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, act
             cells.addAll(p.toList())
             selected = -1
             busy = false
+            errors = 0
+            prefs.edit().putInt("sdk_erros", 0).apply()
             save()
         }
     }
@@ -417,8 +532,8 @@ internal fun SudokuGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, act
     action.label = "Novo jogo"
     action.hint = when {
         busy -> "montando…"
-        solved -> "resolvido! sem pressa, sem relógio"
-        else -> "toque numa casa e escolha o número"
+        solved -> "resolvido! ${pts(stats.wins)} resolvidos · ${pts(stats.total)} pts"
+        else -> "vale ${worth()} pts · ${pts(stats.total)} no total"
     }
     action.onClick = { buzz(Buzz.CLICK); newGame() }
 
@@ -429,7 +544,12 @@ internal fun SudokuGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, act
         cells[i] = v
         save()
         if (v == 0) { buzz(Buzz.TICK); return }
-        if (v != solution[i]) { buzz(Buzz.ERRO); return }
+        if (v != solution[i]) {
+            errors++
+            prefs.edit().putInt("sdk_erros", errors).apply()
+            buzz(Buzz.ERRO)
+            return
+        }
         val r = i / 9
         val c = i % 9
         val row = (0 until 9).map { r * 9 + it }
@@ -437,6 +557,7 @@ internal fun SudokuGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, act
         val box = (0 until 9).map { (r / 3 * 3 + it / 3) * 9 + (c / 3 * 3 + it % 3) }
         when {
             SudokuRules.isSolved(cells.toIntArray(), solution) -> {
+                stats = FdsScore.finish(context, FdsGame.SUDOKU, worth(), win = true)
                 buzz(Buzz.HEAVY); listOf(0, 2, 4, 6).forEach { sound.note(it, 0.35f) }
             }
             groupDone(row) || groupDone(col) || groupDone(box) -> { buzz(Buzz.CLICK); sound.note(v % 7, 0.35f) }
@@ -550,7 +671,8 @@ internal fun MergeGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, acti
         )
     }
     var score by remember { mutableIntStateOf(prefs.getInt("somar_pontos", 0)) }
-    var best by remember { mutableIntStateOf(prefs.getInt("somar_recorde", 0)) }
+    var best by remember { mutableIntStateOf(FdsScore.get(context, FdsGame.SOMAR).best) }
+    var counted by remember { mutableStateOf(prefs.getBoolean("somar_contado", false)) }
     var bump by remember { mutableIntStateOf(0) }
     val tm = rememberTextMeasurer()
     val pulse = remember { Animatable(1f) }
@@ -565,16 +687,18 @@ internal fun MergeGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, acti
         prefs.edit()
             .putString("somar_grade", cells.joinToString(","))
             .putInt("somar_pontos", score)
-            .putInt("somar_recorde", best)
+            .putBoolean("somar_contado", counted)
             .apply()
     }
     val over = !MergeRules.canMove(cells)
     action.label = "Recomeçar"
-    action.hint = if (over) "sem movimentos · $score pontos" else "$score pontos · recorde $best"
+    action.hint = if (over) "fim · ${pts(score)} pontos · recorde ${pts(best)}" else "${pts(score)} pontos · recorde ${pts(best)}"
     action.onClick = {
         buzz(Buzz.CLICK)
+        if (!counted && score > 0) FdsScore.finish(context, FdsGame.SOMAR, score, win = false)
         cells = MergeRules.newGame()
         score = 0
+        counted = false
         save()
     }
 
@@ -584,7 +708,10 @@ internal fun MergeGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, acti
         if (!m.moved) { buzz(Buzz.TICK); return }
         cells = MergeRules.spawn(m.cells)
         score += m.gained
-        if (score > best) best = score
+        if (score > best) {
+            best = score
+            FdsScore.bumpBest(context, FdsGame.SOMAR, best)
+        }
         bump++
         save()
         val top = cells.max()
@@ -593,7 +720,14 @@ internal fun MergeGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, acti
             m.merges > 0 -> { buzz(Buzz.CLICK); sound.note((ln(m.gained.toDouble() / m.merges) / ln(2.0)).toInt(), 0.25f) }
             else -> buzz(Buzz.TICK)
         }
-        if (!MergeRules.canMove(cells)) buzz(Buzz.ERRO)
+        if (!MergeRules.canMove(cells)) {
+            buzz(Buzz.ERRO)
+            if (!counted) {
+                FdsScore.finish(context, FdsGame.SOMAR, score, win = false)
+                counted = true
+                save()
+            }
+        }
     }
 
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -656,6 +790,8 @@ internal fun FlowGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, actio
     var puzzle by remember { mutableStateOf(make(level)) }
     val paths = remember { mutableStateListOf<List<Int>>().apply { repeat(puzzle.ends.size) { add(emptyList()) } } }
     var celebrated by remember { mutableStateOf(false) }
+    var stats by remember { mutableStateOf(FdsScore.get(context, FdsGame.CORES)) }
+    var lastGain by remember { mutableIntStateOf(0) }
 
     fun reset(newPuzzle: Boolean) {
         if (newPuzzle) puzzle = make(level)
@@ -670,15 +806,18 @@ internal fun FlowGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, actio
 
     action.label = "Outro"
     action.hint = when {
-        allDone && filled == n * n -> "perfeito! tudo ligado e cheio"
-        allDone -> "tudo ligado! dá para encher todas as casas"
-        else -> "$connected de ${puzzle.ends.size} cores ligadas"
+        allDone && filled == n * n -> "perfeito! +$lastGain · ${pts(stats.total)} pts no total"
+        allDone -> "ligado! +$lastGain · encha tudo para o perfeito"
+        else -> "$connected de ${puzzle.ends.size} cores · ${pts(stats.total)} pts no total"
     }
     action.onClick = { buzz(Buzz.CLICK); reset(true) }
 
     LaunchedEffect(allDone) {
         if (allDone && !celebrated) {
             celebrated = true
+            // Ligar tudo vale 10 por casa de lado; encher a grade inteira dá metade a mais.
+            lastGain = n * 10 + if (filled == n * n) n * 5 else 0
+            stats = FdsScore.finish(context, FdsGame.CORES, lastGain, win = true)
             buzz(Buzz.HEAVY)
             listOf(0, 2, 4).forEach { sound.note(it + 2, 0.35f); delay(90) }
         }

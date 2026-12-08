@@ -284,6 +284,8 @@ private fun WeekendHome(
             }
         }
 
+        val context = LocalContext.current
+        val stats = remember { FdsGame.entries.associateWith { FdsScore.get(context, it) } }
         listOf(
             listOf(FdsGame.BOLHAS, FdsGame.PALAVRA),
             listOf(FdsGame.SUDOKU, FdsGame.SOMAR),
@@ -291,15 +293,27 @@ private fun WeekendHome(
         ).forEachIndexed { i, row ->
             if (i > 0) Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                row.forEach { g -> GameCard(g, pal, Modifier.weight(1f)) { haptic(HapticKind.TICK); onPick(g) } }
+                row.forEach { g ->
+                    GameCard(g, pal, statsLine(g, stats.getValue(g)), Modifier.weight(1f)) { haptic(HapticKind.TICK); onPick(g) }
+                }
             }
+        }
+        val total = stats.values.sumOf { it.total }
+        if (total > 0) {
+            Text(
+                text = "placar do modo: ${pts(total)} pontos",
+                color = pal.dim,
+                fontFamily = pal.primaryFont,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(start = 4.dp, top = 10.dp)
+            )
         }
         Spacer(Modifier.height(10.dp))
     }
 }
 
 @Composable
-private fun GameCard(game: FdsGame, pal: Pal, modifier: Modifier, onClick: () -> Unit) {
+private fun GameCard(game: FdsGame, pal: Pal, stats: String?, modifier: Modifier, onClick: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
@@ -313,7 +327,7 @@ private fun GameCard(game: FdsGame, pal: Pal, modifier: Modifier, onClick: () ->
         Spacer(Modifier.width(12.dp))
         Column {
             Text(game.title, color = pal.ink, fontFamily = pal.primaryFont, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            Text(game.sub, color = pal.muted, fontFamily = pal.primaryFont, fontSize = 12.sp, maxLines = 1)
+            Text(stats ?: game.sub, color = if (stats != null) pal.accent.copy(alpha = 0.85f) else pal.muted, fontFamily = pal.primaryFont, fontSize = 12.sp, maxLines = 1)
         }
     }
 }
@@ -426,7 +440,9 @@ private fun BubblesGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, act
         sheets++
     }
     action.label = "Folha nova"
-    action.hint = "sem placar, sem fim"
+    val context = LocalContext.current
+    var popTotal by remember { mutableIntStateOf(FdsScore.get(context, FdsGame.BOLHAS).total) }
+    action.hint = "${pts(popTotal)} estouradas no total"
     action.onClick = { newSheet(); buzz(Buzz.CLICK) }
 
     // Anima o "murchar" das bolhas e troca a folha quando acaba.
@@ -454,6 +470,8 @@ private fun BubblesGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, act
             val i = rr * cols + c
             if (popped[i] == 0L) {
                 popped[i] = System.currentTimeMillis()
+                FdsScore.addPoints(context, FdsGame.BOLHAS, 1)
+                popTotal++
                 sound.pop()
                 buzz(Buzz.CLICK)
             }

@@ -100,7 +100,7 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 
 enum class FdsGame(val title: String, val sub: String) {
-    BOLHAS("Bolhas", "estourar plástico"),
+    BOLHAS("Bolhas", "estourar ou acertar"),
     PALAVRA("Palavra", "5 letras, 6 chances"),
     SUDOKU("Sudoku", "1 a 9, sem repetir"),
     SOMAR("Somar", "deslize e junte"),
@@ -386,7 +386,7 @@ private fun GameFrame(
 ) {
     val action = remember(game) { GameAction() }
     val subtitle = when (game) {
-        FdsGame.BOLHAS -> "Toque ou passe o dedo para estourar."
+        FdsGame.BOLHAS -> "Livre: estoure à vontade. Acender: toque na que acende antes de apagar."
         FdsGame.PALAVRA -> "Adivinhe a palavra de 5 letras. Acentos entram sozinhos."
         FdsGame.SUDOKU -> "Cada linha, coluna e quadrado 3×3 tem 1 a 9, sem repetir."
         FdsGame.SOMAR -> "Deslize: números iguais se juntam e somam."
@@ -427,17 +427,80 @@ private fun GameFrame(
 
 // ---------- Jogo 1: Bolhas ----------
 
+/** Bolhas tem dois jeitos: "Livre" (estourar à vontade) e "Acender" (tocar na que acende). */
 @Composable
 private fun BubblesGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, action: GameAction) {
-    val cols = 5
-    val rows = 8
-    val popped = remember { mutableStateListOf<Long>().apply { repeat(cols * rows) { add(0L) } } }
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("linha_fds", Context.MODE_PRIVATE) }
+    var mode by remember { mutableIntStateOf(prefs.getInt("bolhas_modo", 0)) }
+    var sizeIdx by remember { mutableIntStateOf(prefs.getInt("bolhas_tamanho", 1).coerceIn(0, 2)) }
+    // Bolhas grandes, médias ou pequenas: muda quantas cabem na folha.
+    val (cols, rows) = listOf(4 to 6, 5 to 8, 7 to 11)[2 - sizeIdx]
+    Column(Modifier.fillMaxSize()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Chips(listOf("Livre", "Acender"), mode, pal) {
+                if (it != mode) {
+                    mode = it
+                    prefs.edit().putInt("bolhas_modo", it).apply()
+                    buzz(Buzz.TICK)
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            Chips(listOf("P", "M", "G"), sizeIdx, pal) {
+                if (it != sizeIdx) {
+                    sizeIdx = it
+                    prefs.edit().putInt("bolhas_tamanho", it).apply()
+                    buzz(Buzz.TICK)
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            androidx.compose.runtime.key(mode, sizeIdx) {
+                if (mode == 0) FreeBubbles(pal, sound, buzz, action, cols, rows)
+                else LightBubbles(pal, sound, buzz, action, cols, rows)
+            }
+        }
+    }
+}
+
+/** Centro e raio de cada bolha da folha (a mesma grade nos dois jeitos). */
+private class BubbleGrid(w: Float, h: Float, val cols: Int, val rows: Int) {
+    val cellW = w / cols
+    val cellH = h / rows
+    val r = min(cellW, cellH) * 0.42f
+    val offX = (w - cellW * cols) / 2f
+    fun center(i: Int) = Offset(offX + (i % cols + 0.5f) * cellW, (i / cols + 0.5f) * cellH)
+    fun at(p: Offset, slack: Float = 1.1f): Int {
+        val c = ((p.x - offX) / cellW).toInt()
+        val rr = (p.y / cellH).toInt()
+        if (c !in 0 until cols || rr !in 0 until rows) return -1
+        val i = rr * cols + c
+        return if ((p - center(i)).getDistance() > r * slack) -1 else i
+    }
+}
+
+private fun DrawScope.drawBubble(center: Offset, r: Float) {
+    drawCircle(
+        Brush.radialGradient(
+            listOf(Color(0xFF3A3A3F), Color(0xFF17171A)),
+            center = center + Offset(-r * 0.3f, -r * 0.35f),
+            radius = r * 1.3f
+        ),
+        r, center
+    )
+    drawCircle(Color(0xFF5A5A60), r, center, style = Stroke(1.5.dp.toPx()))
+    drawCircle(Color.White.copy(alpha = 0.18f), r * 0.16f, center + Offset(-r * 0.38f, -r * 0.4f))
+}
+
+@Composable
+private fun FreeBubbles(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, action: GameAction, cols: Int, rows: Int) {
+    val n = cols * rows
+    val popped = remember { mutableStateListOf<Long>().apply { repeat(n) { add(0L) } } }
     var frame by remember { mutableLongStateOf(0L) }
-    var sheets by remember { mutableIntStateOf(0) }
 
     fun newSheet() {
         for (i in popped.indices) popped[i] = 0L
-        sheets++
     }
     action.label = "Folha nova"
     val context = LocalContext.current
@@ -457,18 +520,10 @@ private fun BubblesGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, act
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val cellW = constraints.maxWidth / cols.toFloat()
-        val cellH = constraints.maxHeight / rows.toFloat()
-        val r = min(cellW, cellH) * 0.42f
-        val offX = (constraints.maxWidth - cellW * cols) / 2f
+        val grid = BubbleGrid(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(), cols, rows)
         fun hit(p: Offset) {
-            val c = ((p.x - offX) / cellW).toInt()
-            val rr = (p.y / cellH).toInt()
-            if (c !in 0 until cols || rr !in 0 until rows) return
-            val center = Offset(offX + (c + 0.5f) * cellW, (rr + 0.5f) * cellH)
-            if ((p - center).getDistance() > r * 1.1f) return
-            val i = rr * cols + c
-            if (popped[i] == 0L) {
+            val i = grid.at(p)
+            if (i >= 0 && popped[i] == 0L) {
                 popped[i] = System.currentTimeMillis()
                 FdsScore.addPoints(context, FdsGame.BOLHAS, 1)
                 popTotal++
@@ -495,26 +550,15 @@ private fun BubblesGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, act
         ) {
             @Suppress("UNUSED_EXPRESSION") frame
             val nowT = System.currentTimeMillis()
-            for (i in 0 until cols * rows) {
-                val c = i % cols
-                val rr = i / cols
-                val center = Offset(offX + (c + 0.5f) * cellW, (rr + 0.5f) * cellH)
+            for (i in 0 until n) {
+                val center = grid.center(i)
                 val t = popped[i]
                 if (t == 0L) {
-                    drawCircle(
-                        Brush.radialGradient(
-                            listOf(Color(0xFF3A3A3F), Color(0xFF17171A)),
-                            center = center + Offset(-r * 0.3f, -r * 0.35f),
-                            radius = r * 1.3f
-                        ),
-                        r, center
-                    )
-                    drawCircle(Color(0xFF5A5A60), r, center, style = Stroke(1.5.dp.toPx()))
-                    drawCircle(Color.White.copy(alpha = 0.18f), r * 0.16f, center + Offset(-r * 0.38f, -r * 0.4f))
+                    drawBubble(center, grid.r)
                 } else {
                     val k = ((nowT - t) / 160f).coerceIn(0f, 1f)
-                    val rad = r * (1f - 0.14f * k)
-                    if (k < 1f) drawCircle(pal.accent.copy(alpha = 0.25f * (1 - k)), r * (1 + 0.3f * k), center)
+                    val rad = grid.r * (1f - 0.14f * k)
+                    if (k < 1f) drawCircle(pal.accent.copy(alpha = 0.25f * (1 - k)), grid.r * (1 + 0.3f * k), center)
                     drawCircle(
                         Color(0xFF38383C), rad, center,
                         style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
@@ -525,3 +569,155 @@ private fun BubblesGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, act
     }
 }
 
+/**
+ * "Acender": uma bolha acende por vez e é preciso tocar nela antes de apagar. A cada acerto
+ * ela apaga um pouco mais rápido; 3 que apagam sem toque terminam a rodada.
+ */
+@Composable
+private fun LightBubbles(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, action: GameAction, cols: Int, rows: Int) {
+    val context = LocalContext.current
+    val n = cols * rows
+    var lit by remember { mutableIntStateOf(-1) }
+    var litAt by remember { mutableLongStateOf(0L) }
+    var litFor by remember { mutableLongStateOf(1300L) }
+    var hits by remember { mutableIntStateOf(0) }
+    var combo by remember { mutableIntStateOf(0) }
+    var score by remember { mutableIntStateOf(0) }
+    var lives by remember { mutableIntStateOf(3) }
+    var over by remember { mutableStateOf(false) }
+    var round by remember { mutableIntStateOf(0) }
+    var best by remember { mutableIntStateOf(FdsScore.get(context, FdsGame.BOLHAS).best) }
+    var frame by remember { mutableLongStateOf(0L) }
+    // Bolhas acertadas (para o "plec" murchar) e a que escapou.
+    val flash = remember { mutableStateListOf<Long>().apply { repeat(n) { add(0L) } } }
+    var missedAt by remember { mutableLongStateOf(0L) }
+    var missedIdx by remember { mutableIntStateOf(-1) }
+
+    fun restart() {
+        lit = -1; hits = 0; combo = 0; score = 0; lives = 3; over = false; litFor = 1300L
+        for (i in flash.indices) flash[i] = 0L
+        round++
+    }
+    action.label = if (over) "Jogar de novo" else "Recomeçar"
+    action.hint = when {
+        over -> "fim · ${pts(score)} pontos · recorde ${pts(best)}"
+        else -> "${pts(score)} pontos · " + "●".repeat(lives) + "○".repeat(3 - lives) + " · recorde ${pts(best)}"
+    }
+    action.onClick = { buzz(Buzz.CLICK); restart() }
+
+    LaunchedEffect(round) {
+        delay(600)
+        var last = -1
+        while (!over) {
+            withFrameMillis { frame = it }
+            val now = System.currentTimeMillis()
+            if (lit < 0) {
+                var next = Random.nextInt(n)
+                while (next == last) next = Random.nextInt(n)
+                delay(Random.nextLong(250, 650))
+                lit = next
+                last = next
+                litAt = System.currentTimeMillis()
+                litFor = maxOf(420L, 1300L - hits * 22L)
+            } else if (now - litAt > litFor) {
+                missedIdx = lit
+                missedAt = now
+                lit = -1
+                combo = 0
+                lives--
+                buzz(Buzz.ERRO)
+                if (lives <= 0) {
+                    over = true
+                    FdsScore.bumpBest(context, FdsGame.BOLHAS, score)
+                    if (score > best) best = score
+                    sound.note(0, 0.35f)
+                }
+            }
+        }
+    }
+    // Mantém a animação dos acertos e da que escapou mesmo com a rodada parada.
+    LaunchedEffect(Unit) { while (true) withFrameMillis { frame = it } }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val grid = BubbleGrid(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(), cols, rows)
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .semantics { contentDescription = "Bolhas que acendem" }
+                .pointerInput(Unit) {
+                    detectTapGestures(onPress = { p ->
+                        if (over) return@detectTapGestures
+                        val i = grid.at(p, slack = 1.3f)
+                        if (i >= 0 && i == lit) {
+                            val fast = 1f - ((System.currentTimeMillis() - litAt).toFloat() / litFor).coerceIn(0f, 1f)
+                            combo++
+                            hits++
+                            // Mais rápido e em sequência vale mais.
+                            val got = 10 + (fast * 10).toInt() + minOf(combo, 10) * 2
+                            score += got
+                            flash[i] = System.currentTimeMillis()
+                            lit = -1
+                            sound.pop()
+                            if (combo > 0 && combo % 10 == 0) {
+                                buzz(Buzz.HEAVY); sound.note(combo / 10 + 2, 0.35f)
+                            } else buzz(Buzz.CLICK)
+                        } else if (i >= 0) {
+                            buzz(Buzz.TICK)
+                        }
+                    })
+                }
+        ) {
+            @Suppress("UNUSED_EXPRESSION") frame
+            val nowT = System.currentTimeMillis()
+            for (i in 0 until n) {
+                val c = grid.center(i)
+                drawBubble(c, grid.r)
+                val f = flash[i]
+                if (f != 0L) {
+                    val k = ((nowT - f) / 260f).coerceIn(0f, 1f)
+                    if (k < 1f) drawCircle(pal.accent.copy(alpha = 0.45f * (1 - k)), grid.r * (1 + 0.35f * k), c)
+                }
+            }
+            if (lit >= 0) {
+                val c = grid.center(lit)
+                val left = 1f - ((nowT - litAt).toFloat() / litFor).coerceIn(0f, 1f)
+                drawCircle(pal.accent.copy(alpha = 0.25f + 0.6f * left), grid.r, c)
+                drawCircle(pal.accent, grid.r * 1.08f, c, style = Stroke(2.dp.toPx()))
+                // Anel que encolhe: o tempo que falta.
+                drawArc(
+                    color = Color.White.copy(alpha = 0.7f),
+                    startAngle = -90f,
+                    sweepAngle = 360f * left,
+                    useCenter = false,
+                    topLeft = c - Offset(grid.r * 1.22f, grid.r * 1.22f),
+                    size = Size(grid.r * 2.44f, grid.r * 2.44f),
+                    style = Stroke(2.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+            if (missedIdx >= 0) {
+                val k = ((nowT - missedAt) / 420f).coerceIn(0f, 1f)
+                if (k < 1f) drawCircle(Color(0xFFE0806F).copy(alpha = 0.5f * (1 - k)), grid.r * (1 + 0.2f * k), grid.center(missedIdx), style = Stroke(3.dp.toPx()))
+            }
+        }
+        if (over) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xE6141417))
+                    .border(1.dp, pal.line, RoundedCornerShape(14.dp))
+                    .clickable { buzz(Buzz.CLICK); restart() }
+                    .padding(horizontal = 24.dp, vertical = 18.dp)
+            ) {
+                Text("${pts(score)} pontos", color = pal.ink, fontFamily = pal.primaryFont, fontSize = 22.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    if (score >= best && score > 0) "recorde novo!" else "recorde ${pts(best)}",
+                    color = pal.accent, fontFamily = pal.primaryFont, fontSize = 13.sp
+                )
+                Spacer(Modifier.height(6.dp))
+                Text("toque para jogar de novo", color = pal.muted, fontFamily = pal.primaryFont, fontSize = 12.sp)
+            }
+        }
+    }
+}

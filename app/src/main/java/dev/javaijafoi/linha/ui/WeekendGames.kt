@@ -207,7 +207,7 @@ internal fun pts(n: Int): String = String.format(java.util.Locale("pt", "BR"), "
 
 /** Linha curta do placar histórico para o cartão do jogo (null se nunca jogou). */
 internal fun statsLine(g: FdsGame, s: FdsStats): String? = when (g) {
-    FdsGame.BOLHAS -> if (s.total == 0) null else pl(s.total, "estourada", "estouradas")
+    FdsGame.BOLHAS -> if (s.total == 0) null else pl(s.total, "estourada", "estouradas") + if (s.best > 0) " · rec. ${pts(s.best)}" else ""
     FdsGame.PALAVRA -> if (s.plays == 0) null else pl(s.wins, "acerto", "acertos") + " · seq. ${s.streak}"
     FdsGame.SUDOKU -> if (s.wins == 0) null else pl(s.wins, "resolvido", "resolvidos") + " · ${pts(s.total)} pts"
     FdsGame.SOMAR -> if (s.best == 0) null else "recorde ${pts(s.best)}"
@@ -215,7 +215,7 @@ internal fun statsLine(g: FdsGame, s: FdsStats): String? = when (g) {
 }
 
 @Composable
-private fun Chips(options: List<String>, selected: Int, pal: Pal, onPick: (Int) -> Unit) {
+internal fun Chips(options: List<String>, selected: Int, pal: Pal, onPick: (Int) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEachIndexed { i, label ->
             val sel = i == selected

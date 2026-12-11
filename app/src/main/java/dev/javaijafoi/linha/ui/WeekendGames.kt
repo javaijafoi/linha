@@ -97,8 +97,10 @@ enum class Buzz { TICK, CLICK, HEAVY, ERRO }
 fun rememberBuzz(enabled: Boolean): (Buzz) -> Unit {
     val context = LocalContext.current
     val vib = remember(context) { gameVibrator(context) }
-    return remember(vib, enabled) {
-        { b -> if (enabled && vib != null && vib.hasVibrator()) runCatching { gameVibrate(vib, b) } }
+    // Lido na hora: desligar no meio do jogo vale já (os jogos guardam a mesma função).
+    val on by androidx.compose.runtime.rememberUpdatedState(enabled)
+    return remember(vib) {
+        { b -> if (on && vib != null && vib.hasVibrator()) runCatching { gameVibrate(vib, b) } }
     }
 }
 

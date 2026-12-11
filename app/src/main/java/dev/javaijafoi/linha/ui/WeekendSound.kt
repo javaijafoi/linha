@@ -43,11 +43,16 @@ class WeekendSound(context: Context) {
         pops = (0..2).map { i -> load("plec$i", { pop(1800.0 + i * 500.0, i) }) }
     }
 
+    /** Desligado pelo botão de som dentro do jogo. */
+    @Volatile var muted = false
+
     fun note(index: Int, volume: Float = 0.6f) {
+        if (muted) return
         pool.play(notes[Math.floorMod(index, notes.size)], volume, volume, 1, 0, 1f)
     }
 
     fun pop() {
+        if (muted) return
         pool.play(pops.random(), 0.7f, 0.7f, 1, 0, 0.9f + Random.nextFloat() * 0.25f)
     }
 

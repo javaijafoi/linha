@@ -45,6 +45,10 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material.icons.rounded.MobileOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -127,7 +131,12 @@ fun WeekendContent(
     val sound = remember { WeekendSound(context.applicationContext) }
     DisposableEffect(Unit) { onDispose { sound.release() } }
     val haptic = rememberHaptic(settings.hapticsEnabled)
-    val buzz = rememberBuzz(settings.hapticsEnabled)
+    // Botões de som e vibração dentro dos jogos (valem para todos e ficam guardados).
+    val fdsPrefs = remember { context.getSharedPreferences("linha_fds", Context.MODE_PRIVATE) }
+    var soundOn by remember { mutableStateOf(fdsPrefs.getBoolean("jogos_som", true)) }
+    var vibraOn by remember { mutableStateOf(fdsPrefs.getBoolean("jogos_vibra", true)) }
+    sound.muted = !soundOn
+    val buzz = rememberBuzz(settings.hapticsEnabled && vibraOn)
 
     var gameKey by rememberSaveable { mutableStateOf<String?>(null) }
     val game = gameKey?.let { k -> FdsGame.entries.firstOrNull { it.name == k } }
@@ -163,7 +172,20 @@ fun WeekendContent(
                 onOpenSettings = onOpenSettings
             )
         } else {
-            GameFrame(g, pal, now, onBack = { gameKey = null }) {
+            GameFrame(
+                g, pal, now,
+                soundOn = soundOn,
+                vibraOn = vibraOn,
+                onToggleSound = {
+                    soundOn = !soundOn
+                    fdsPrefs.edit().putBoolean("jogos_som", soundOn).apply()
+                },
+                onToggleVibra = {
+                    vibraOn = !vibraOn
+                    fdsPrefs.edit().putBoolean("jogos_vibra", vibraOn).apply()
+                },
+                onBack = { gameKey = null }
+            ) {
                 when (g) {
                     FdsGame.BOLHAS -> BubblesGame(pal, sound, buzz, it)
                     FdsGame.PALAVRA -> WordGame(pal, sound, buzz, it)
@@ -381,12 +403,16 @@ private fun GameFrame(
     game: FdsGame,
     pal: Pal,
     nowMs: Long,
+    soundOn: Boolean,
+    vibraOn: Boolean,
+    onToggleSound: () -> Unit,
+    onToggleVibra: () -> Unit,
     onBack: () -> Unit,
     content: @Composable BoxScope.(GameAction) -> Unit
 ) {
     val action = remember(game) { GameAction() }
     val subtitle = when (game) {
-        FdsGame.BOLHAS -> "Livre: estoure à vontade. Acender: toque na que acende antes de apagar."
+        FdsGame.BOLHAS -> "Livre: estoure à vontade. Acender: estoure a que acende. Memória: repita a sequência."
         FdsGame.PALAVRA -> "Adivinhe a palavra de 5 letras. Acentos entram sozinhos."
         FdsGame.SUDOKU -> "Cada linha, coluna e quadrado 3×3 tem 1 a 9, sem repetir."
         FdsGame.SOMAR -> "Deslize: números iguais se juntam e somam."
@@ -400,6 +426,29 @@ private fun GameFrame(
             ) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Voltar ao relógio", tint = pal.muted) }
             Spacer(Modifier.width(6.dp))
             Text(game.title, color = pal.ink, fontFamily = pal.primaryFont, fontSize = 20.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(38.dp).clip(CircleShape).clickable { onToggleSound() }
+            ) {
+                Icon(
+                    if (soundOn) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
+                    contentDescription = if (soundOn) "Som ligado" else "Som desligado",
+                    tint = if (soundOn) pal.ink else pal.dim,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(38.dp).clip(CircleShape).clickable { onToggleVibra() }
+            ) {
+                Icon(
+                    if (vibraOn) Icons.Rounded.Vibration else Icons.Rounded.MobileOff,
+                    contentDescription = if (vibraOn) "Vibração ligada" else "Vibração desligada",
+                    tint = if (vibraOn) pal.ink else pal.dim,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(Modifier.width(4.dp))
             Text(hhmm(nowMs), color = pal.muted, fontFamily = pal.timeFont, fontSize = 14.sp)
         }
         Text(subtitle, color = pal.muted, fontFamily = pal.primaryFont, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, top = 2.dp, bottom = 10.dp))
@@ -427,25 +476,29 @@ private fun GameFrame(
 
 // ---------- Jogo 1: Bolhas ----------
 
-/** Bolhas tem dois jeitos: "Livre" (estourar à vontade) e "Acender" (tocar na que acende). */
+/** Bolhas: "Livre" (estourar à vontade), "Acender" (estourar a que acende) e "Memória". */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun BubblesGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, action: GameAction) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("linha_fds", Context.MODE_PRIVATE) }
-    var mode by remember { mutableIntStateOf(prefs.getInt("bolhas_modo", 0)) }
+    var mode by remember { mutableIntStateOf(prefs.getInt("bolhas_modo", 0).coerceIn(0, 2)) }
     var sizeIdx by remember { mutableIntStateOf(prefs.getInt("bolhas_tamanho", 1).coerceIn(0, 2)) }
     // Bolhas grandes, médias ou pequenas: muda quantas cabem na folha.
     val (cols, rows) = listOf(4 to 6, 5 to 8, 7 to 11)[2 - sizeIdx]
     Column(Modifier.fillMaxSize()) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Chips(listOf("Livre", "Acender"), mode, pal) {
+        androidx.compose.foundation.layout.FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Chips(listOf("Livre", "Acender", "Memória"), mode, pal) {
                 if (it != mode) {
                     mode = it
                     prefs.edit().putInt("bolhas_modo", it).apply()
                     buzz(Buzz.TICK)
                 }
             }
-            Spacer(Modifier.weight(1f))
             Chips(listOf("P", "M", "G"), sizeIdx, pal) {
                 if (it != sizeIdx) {
                     sizeIdx = it
@@ -457,8 +510,11 @@ private fun BubblesGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, act
         Spacer(Modifier.height(10.dp))
         Box(Modifier.weight(1f).fillMaxWidth()) {
             androidx.compose.runtime.key(mode, sizeIdx) {
-                if (mode == 0) FreeBubbles(pal, sound, buzz, action, cols, rows)
-                else LightBubbles(pal, sound, buzz, action, cols, rows)
+                when (mode) {
+                    0 -> FreeBubbles(pal, sound, buzz, action, cols, rows)
+                    1 -> LightBubbles(pal, sound, buzz, action, cols, rows)
+                    else -> MemoryBubbles(pal, sound, buzz, action, cols, rows)
+                }
             }
         }
     }
@@ -569,73 +625,111 @@ private fun FreeBubbles(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, act
     }
 }
 
+/** Cartão de resultado sobre a folha (fim de nível ou de partida). */
+@Composable
+private fun BoxScope.ResultCard(pal: Pal, title: String, line: String, call: String, onTap: () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .align(Alignment.Center)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xEE141417))
+            .border(1.dp, pal.line, RoundedCornerShape(14.dp))
+            .clickable { onTap() }
+            .padding(horizontal = 24.dp, vertical = 18.dp)
+    ) {
+        Text(title, color = pal.ink, fontFamily = pal.primaryFont, fontSize = 22.sp, fontWeight = FontWeight.Medium)
+        Text(line, color = pal.accent, fontFamily = pal.primaryFont, fontSize = 13.sp)
+        Spacer(Modifier.height(6.dp))
+        Text(call, color = pal.muted, fontFamily = pal.primaryFont, fontSize = 12.sp)
+    }
+}
+
 /**
- * "Acender": uma bolha acende por vez e é preciso tocar nela antes de apagar. A cada acerto
- * ela apaga um pouco mais rápido; 3 que apagam sem toque terminam a rodada.
+ * "Acender": as bolhas acendem uma por vez; tocar estoura. Cada bolha acende uma vez só, e a
+ * folha acaba quando todas foram estouradas ou escaparam. No fim vem o resultado: acertando
+ * 70% ou mais, o próximo nível é mais rápido; abaixo disso, a partida acaba.
  */
 @Composable
 private fun LightBubbles(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, action: GameAction, cols: Int, rows: Int) {
     val context = LocalContext.current
     val n = cols * rows
+    val hitAt = remember { mutableStateListOf<Long>().apply { repeat(n) { add(0L) } } }
+    val missAt = remember { mutableStateListOf<Long>().apply { repeat(n) { add(0L) } } }
     var lit by remember { mutableIntStateOf(-1) }
     var litAt by remember { mutableLongStateOf(0L) }
     var litFor by remember { mutableLongStateOf(1300L) }
-    var hits by remember { mutableIntStateOf(0) }
+    var level by remember { mutableIntStateOf(1) }
     var combo by remember { mutableIntStateOf(0) }
     var score by remember { mutableIntStateOf(0) }
-    var lives by remember { mutableIntStateOf(3) }
-    var over by remember { mutableStateOf(false) }
-    var round by remember { mutableIntStateOf(0) }
+    var sheetScore by remember { mutableIntStateOf(0) }
+    // 0 jogando, 1 nível passado, 2 fim de partida
+    var phase by remember { mutableIntStateOf(0) }
+    var run by remember { mutableIntStateOf(0) }
     var best by remember { mutableIntStateOf(FdsScore.get(context, FdsGame.BOLHAS).best) }
     var frame by remember { mutableLongStateOf(0L) }
-    // Bolhas acertadas (para o "plec" murchar) e a que escapou.
-    val flash = remember { mutableStateListOf<Long>().apply { repeat(n) { add(0L) } } }
-    var missedAt by remember { mutableLongStateOf(0L) }
-    var missedIdx by remember { mutableIntStateOf(-1) }
 
-    fun restart() {
-        lit = -1; hits = 0; combo = 0; score = 0; lives = 3; over = false; litFor = 1300L
-        for (i in flash.indices) flash[i] = 0L
-        round++
-    }
-    action.label = if (over) "Jogar de novo" else "Recomeçar"
-    action.hint = when {
-        over -> "fim · ${pts(score)} pontos · recorde ${pts(best)}"
-        else -> "${pts(score)} pontos · " + "●".repeat(lives) + "○".repeat(3 - lives) + " · recorde ${pts(best)}"
-    }
-    action.onClick = { buzz(Buzz.CLICK); restart() }
+    val hits = hitAt.count { it != 0L }
+    val misses = missAt.count { it != 0L }
+    val need = (n * 0.7f).let { kotlin.math.ceil(it.toDouble()).toInt() }
 
-    LaunchedEffect(round) {
-        delay(600)
+    fun newSheet(nextLevel: Int, keepScore: Boolean) {
+        for (i in 0 until n) { hitAt[i] = 0L; missAt[i] = 0L }
+        lit = -1; combo = 0; sheetScore = 0
+        level = nextLevel
+        if (!keepScore) score = 0
+        phase = 0
+        run++
+    }
+    action.label = "Recomeçar"
+    action.hint = when (phase) {
+        0 -> "nível $level · ${pts(score)} pts · $hits de $n (precisa $need)"
+        1 -> "nível $level concluído · ${pts(score)} pts"
+        else -> "fim · ${pts(score)} pts · recorde ${pts(best)}"
+    }
+    action.onClick = { buzz(Buzz.CLICK); newSheet(1, keepScore = false) }
+
+    LaunchedEffect(run) {
+        delay(700)
+        // Cada nível 15% mais rápido; dentro da folha ainda acelera um pouco.
+        val base = maxOf(380.0, 1300.0 * Math.pow(0.85, (level - 1).toDouble()))
         var last = -1
-        while (!over) {
+        while (phase == 0) {
             withFrameMillis { frame = it }
             val now = System.currentTimeMillis()
             if (lit < 0) {
-                var next = Random.nextInt(n)
-                while (next == last) next = Random.nextInt(n)
-                delay(Random.nextLong(250, 650))
-                lit = next
-                last = next
+                val free = (0 until n).filter { hitAt[it] == 0L && missAt[it] == 0L && it != last }
+                if (free.isEmpty() && (0 until n).none { hitAt[it] == 0L && missAt[it] == 0L }) {
+                    // Folha acabou: bate o ponto.
+                    val passed = hitAt.count { it != 0L } >= need
+                    if (passed) {
+                        phase = 1
+                        buzz(Buzz.HEAVY)
+                        listOf(0, 2, 4).forEach { sound.note(it + 1, 0.35f) }
+                    } else {
+                        phase = 2
+                        FdsScore.bumpBest(context, FdsGame.BOLHAS, score)
+                        if (score > best) best = score
+                        buzz(Buzz.ERRO)
+                        sound.note(0, 0.35f)
+                    }
+                    break
+                }
+                val pick = (if (free.isEmpty()) (0 until n).filter { hitAt[it] == 0L && missAt[it] == 0L } else free).random()
+                val done = (hitAt.count { it != 0L } + missAt.count { it != 0L }).toFloat() / n
+                delay((Random.nextLong(180, 480) * (base / 1300.0)).toLong().coerceAtLeast(90))
+                lit = pick
+                last = pick
                 litAt = System.currentTimeMillis()
-                litFor = maxOf(420L, 1300L - hits * 22L)
+                litFor = (base * (1.0 - 0.2 * done)).toLong()
             } else if (now - litAt > litFor) {
-                missedIdx = lit
-                missedAt = now
+                missAt[lit] = now
                 lit = -1
                 combo = 0
-                lives--
-                buzz(Buzz.ERRO)
-                if (lives <= 0) {
-                    over = true
-                    FdsScore.bumpBest(context, FdsGame.BOLHAS, score)
-                    if (score > best) best = score
-                    sound.note(0, 0.35f)
-                }
+                buzz(Buzz.TICK)
             }
         }
     }
-    // Mantém a animação dos acertos e da que escapou mesmo com a rodada parada.
     LaunchedEffect(Unit) { while (true) withFrameMillis { frame = it } }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -646,23 +740,161 @@ private fun LightBubbles(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, ac
                 .semantics { contentDescription = "Bolhas que acendem" }
                 .pointerInput(Unit) {
                     detectTapGestures(onPress = { p ->
-                        if (over) return@detectTapGestures
+                        if (phase != 0) return@detectTapGestures
                         val i = grid.at(p, slack = 1.3f)
                         if (i >= 0 && i == lit) {
                             val fast = 1f - ((System.currentTimeMillis() - litAt).toFloat() / litFor).coerceIn(0f, 1f)
                             combo++
-                            hits++
-                            // Mais rápido e em sequência vale mais.
-                            val got = 10 + (fast * 10).toInt() + minOf(combo, 10) * 2
+                            val got = (10 + (fast * 10).toInt() + minOf(combo, 10)) * level
                             score += got
-                            flash[i] = System.currentTimeMillis()
+                            sheetScore += got
+                            hitAt[i] = System.currentTimeMillis()
                             lit = -1
                             sound.pop()
-                            if (combo > 0 && combo % 10 == 0) {
-                                buzz(Buzz.HEAVY); sound.note(combo / 10 + 2, 0.35f)
-                            } else buzz(Buzz.CLICK)
-                        } else if (i >= 0) {
-                            buzz(Buzz.TICK)
+                            buzz(Buzz.CLICK)
+                        }
+                    })
+                }
+        ) {
+            @Suppress("UNUSED_EXPRESSION") frame
+            val nowT = System.currentTimeMillis()
+            for (i in 0 until n) {
+                val c = grid.center(i)
+                val h = hitAt[i]
+                val m = missAt[i]
+                when {
+                    h != 0L -> {
+                        val k = ((nowT - h) / 200f).coerceIn(0f, 1f)
+                        if (k < 1f) drawCircle(pal.accent.copy(alpha = 0.45f * (1 - k)), grid.r * (1 + 0.35f * k), c)
+                        drawCircle(
+                            Color(0xFF38383C), grid.r * 0.86f, c,
+                            style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
+                        )
+                    }
+                    m != 0L -> {
+                        drawBubble(c, grid.r)
+                        drawCircle(Color.Black.copy(alpha = 0.45f), grid.r, c)
+                        val k = ((nowT - m) / 420f).coerceIn(0f, 1f)
+                        if (k < 1f) drawCircle(Color(0xFFE0806F).copy(alpha = 0.5f * (1 - k)), grid.r * (1 + 0.2f * k), c, style = Stroke(3.dp.toPx()))
+                    }
+                    else -> drawBubble(c, grid.r)
+                }
+            }
+            if (lit >= 0) {
+                val c = grid.center(lit)
+                val left = 1f - ((nowT - litAt).toFloat() / litFor).coerceIn(0f, 1f)
+                drawCircle(pal.accent.copy(alpha = 0.25f + 0.6f * left), grid.r, c)
+                drawCircle(pal.accent, grid.r * 1.08f, c, style = Stroke(2.dp.toPx()))
+                drawArc(
+                    color = Color.White.copy(alpha = 0.7f),
+                    startAngle = -90f,
+                    sweepAngle = 360f * left,
+                    useCenter = false,
+                    topLeft = c - Offset(grid.r * 1.22f, grid.r * 1.22f),
+                    size = Size(grid.r * 2.44f, grid.r * 2.44f),
+                    style = Stroke(2.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+        }
+        when (phase) {
+            1 -> ResultCard(pal, "Nível $level: passou!", "estourou $hits de $n · +${pts(sheetScore)} pts", "toque para o nível ${level + 1}, mais rápido") {
+                buzz(Buzz.CLICK); newSheet(level + 1, keepScore = true)
+            }
+            2 -> ResultCard(
+                pal,
+                "${pts(score)} pontos",
+                "estourou $hits de $n (precisava $need) · " + if (score >= best && score > 0) "recorde novo!" else "recorde ${pts(best)}",
+                "toque para jogar de novo"
+            ) { buzz(Buzz.CLICK); newSheet(1, keepScore = false) }
+        }
+    }
+}
+
+/**
+ * "Memória": as bolhas acendem numa sequência; repita na mesma ordem. A cada acerto a
+ * sequência ganha mais uma e passa mais rápido. Errou, acaba.
+ */
+@Composable
+private fun MemoryBubbles(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, action: GameAction, cols: Int, rows: Int) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("linha_fds", Context.MODE_PRIVATE) }
+    val n = cols * rows
+    val seq = remember { mutableStateListOf<Int>() }
+    var pos by remember { mutableIntStateOf(0) }
+    // 0 mostrando, 1 sua vez, 2 errou
+    var phase by remember { mutableIntStateOf(0) }
+    var showing by remember { mutableIntStateOf(-1) }
+    var run by remember { mutableIntStateOf(0) }
+    var best by remember { mutableIntStateOf(prefs.getInt("bolhas_memoria_recorde", 0)) }
+    val flash = remember { mutableStateListOf<Long>().apply { repeat(n) { add(0L) } } }
+    var wrongIdx by remember { mutableIntStateOf(-1) }
+    var frame by remember { mutableLongStateOf(0L) }
+
+    fun restart() {
+        seq.clear(); pos = 0; phase = 0; wrongIdx = -1; run++
+    }
+    val reached = if (phase == 2) seq.size - 1 else seq.size - 1
+    action.label = "Recomeçar"
+    action.hint = when (phase) {
+        0 -> "olhe a sequência · ${seq.size} bolhas"
+        1 -> "sua vez: ${pos} de ${seq.size}"
+        else -> "chegou a ${reached.coerceAtLeast(0)} · recorde $best"
+    }
+    action.onClick = { buzz(Buzz.CLICK); restart() }
+
+    LaunchedEffect(run, seq.size) {
+        if (phase != 0) return@LaunchedEffect
+        if (seq.isEmpty()) {
+            seq.add(Random.nextInt(n))
+            return@LaunchedEffect
+        }
+        delay(650)
+        // Cada rodada um pouco mais rápida.
+        val on = maxOf(230L, (620 * Math.pow(0.93, (seq.size - 1).toDouble())).toLong())
+        for (i in seq) {
+            showing = i
+            sound.note(i % 7, 0.4f)
+            buzz(Buzz.TICK)
+            delay(on)
+            showing = -1
+            delay(on / 2)
+        }
+        pos = 0
+        phase = 1
+    }
+    LaunchedEffect(Unit) { while (true) withFrameMillis { frame = it } }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val grid = BubbleGrid(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(), cols, rows)
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .semantics { contentDescription = "Bolhas da memória" }
+                .pointerInput(Unit) {
+                    detectTapGestures(onPress = { p ->
+                        if (phase != 1) return@detectTapGestures
+                        val i = grid.at(p, slack = 1.2f)
+                        if (i < 0) return@detectTapGestures
+                        flash[i] = System.currentTimeMillis()
+                        if (i == seq[pos]) {
+                            sound.note(i % 7, 0.4f)
+                            pos++
+                            if (pos == seq.size) {
+                                buzz(Buzz.CLICK)
+                                if (seq.size > best) {
+                                    best = seq.size
+                                    prefs.edit().putInt("bolhas_memoria_recorde", best).apply()
+                                }
+                                phase = 0
+                                var next = Random.nextInt(n)
+                                while (n > 1 && next == seq.last()) next = Random.nextInt(n)
+                                seq.add(next)
+                            } else buzz(Buzz.TICK)
+                        } else {
+                            wrongIdx = seq[pos]
+                            phase = 2
+                            buzz(Buzz.ERRO)
+                            sound.note(0, 0.3f)
                         }
                     })
                 }
@@ -675,49 +907,26 @@ private fun LightBubbles(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, ac
                 val f = flash[i]
                 if (f != 0L) {
                     val k = ((nowT - f) / 260f).coerceIn(0f, 1f)
-                    if (k < 1f) drawCircle(pal.accent.copy(alpha = 0.45f * (1 - k)), grid.r * (1 + 0.35f * k), c)
+                    if (k < 1f) drawCircle(pal.accent.copy(alpha = 0.55f * (1 - k)), grid.r * (1 + 0.25f * k), c)
                 }
             }
-            if (lit >= 0) {
-                val c = grid.center(lit)
-                val left = 1f - ((nowT - litAt).toFloat() / litFor).coerceIn(0f, 1f)
-                drawCircle(pal.accent.copy(alpha = 0.25f + 0.6f * left), grid.r, c)
-                drawCircle(pal.accent, grid.r * 1.08f, c, style = Stroke(2.dp.toPx()))
-                // Anel que encolhe: o tempo que falta.
-                drawArc(
-                    color = Color.White.copy(alpha = 0.7f),
-                    startAngle = -90f,
-                    sweepAngle = 360f * left,
-                    useCenter = false,
-                    topLeft = c - Offset(grid.r * 1.22f, grid.r * 1.22f),
-                    size = Size(grid.r * 2.44f, grid.r * 2.44f),
-                    style = Stroke(2.dp.toPx(), cap = StrokeCap.Round)
-                )
+            if (showing >= 0) {
+                val c = grid.center(showing)
+                drawCircle(pal.accent.copy(alpha = 0.85f), grid.r, c)
+                drawCircle(pal.accent, grid.r * 1.1f, c, style = Stroke(2.dp.toPx()))
             }
-            if (missedIdx >= 0) {
-                val k = ((nowT - missedAt) / 420f).coerceIn(0f, 1f)
-                if (k < 1f) drawCircle(Color(0xFFE0806F).copy(alpha = 0.5f * (1 - k)), grid.r * (1 + 0.2f * k), grid.center(missedIdx), style = Stroke(3.dp.toPx()))
+            if (phase == 2 && wrongIdx >= 0) {
+                drawCircle(Color(0xFFE0806F), grid.r * 1.12f, grid.center(wrongIdx), style = Stroke(3.dp.toPx()))
             }
         }
-        if (over) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xE6141417))
-                    .border(1.dp, pal.line, RoundedCornerShape(14.dp))
-                    .clickable { buzz(Buzz.CLICK); restart() }
-                    .padding(horizontal = 24.dp, vertical = 18.dp)
-            ) {
-                Text("${pts(score)} pontos", color = pal.ink, fontFamily = pal.primaryFont, fontSize = 22.sp, fontWeight = FontWeight.Medium)
-                Text(
-                    if (score >= best && score > 0) "recorde novo!" else "recorde ${pts(best)}",
-                    color = pal.accent, fontFamily = pal.primaryFont, fontSize = 13.sp
-                )
-                Spacer(Modifier.height(6.dp))
-                Text("toque para jogar de novo", color = pal.muted, fontFamily = pal.primaryFont, fontSize = 12.sp)
-            }
+        if (phase == 2) {
+            val got = (seq.size - 1).coerceAtLeast(0)
+            ResultCard(
+                pal,
+                "Chegou a $got",
+                if (got >= best && got > 0) "recorde novo!" else "recorde $best",
+                "a certa era a do círculo vermelho · toque para jogar de novo"
+            ) { buzz(Buzz.CLICK); restart() }
         }
     }
 }

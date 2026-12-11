@@ -109,6 +109,53 @@ object SudokuRules {
     }
 
     fun isSolved(cells: IntArray, solution: IntArray) = cells.indices.all { cells[it] == solution[it] }
+
+    private fun peers(i: Int): List<Int> {
+        val r = i / 9
+        val c = i % 9
+        val out = LinkedHashSet<Int>()
+        for (k in 0 until 9) { out += r * 9 + k; out += k * 9 + c }
+        for (k in 0 until 9) out += (r / 3 * 3 + k / 3) * 9 + (c / 3 * 3 + k % 3)
+        out -= i
+        return out.toList()
+    }
+
+    /** Casas cujo número repete outro igual na mesma linha, coluna ou quadrado (erro "óbvio"). */
+    fun conflicts(cells: IntArray): BooleanArray = BooleanArray(81) { i ->
+        cells[i] != 0 && peers(i).any { cells[it] == cells[i] }
+    }
+
+    /**
+     * Números do jogador que já estão provados certos só por lógica, sem olhar a solução:
+     * partindo dos números dados (e dos já provados), o número é o único possível naquela casa,
+     * ou aquela é a única casa da linha/coluna/quadrado onde ele cabe. Nunca marca errado como certo.
+     */
+    fun confirmed(puzzle: IntArray, cells: IntArray): BooleanArray {
+        val known = puzzle.copyOf()
+        val ok = BooleanArray(81)
+        fun fits(i: Int, v: Int) = known[i] == 0 && peers(i).none { known[it] == v }
+        var changed = true
+        while (changed) {
+            changed = false
+            for (i in 0 until 81) {
+                val v = cells[i]
+                if (puzzle[i] != 0 || v == 0 || ok[i] || !fits(i, v)) continue
+                val onlyHere = (1..9).count { fits(i, it) } == 1
+                val r = i / 9
+                val c = i % 9
+                val row = (0 until 9).map { r * 9 + it }
+                val col = (0 until 9).map { it * 9 + c }
+                val box = (0 until 9).map { (r / 3 * 3 + it / 3) * 9 + (c / 3 * 3 + it % 3) }
+                val onlyPlace = listOf(row, col, box).any { g -> g.none { j -> j != i && fits(j, v) } }
+                if (onlyHere || onlyPlace) {
+                    known[i] = v
+                    ok[i] = true
+                    changed = true
+                }
+            }
+        }
+        return ok
+    }
 }
 
 // ---------------- Somar (números que se juntam) ----------------

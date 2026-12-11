@@ -54,4 +54,34 @@ class WeekendPuzzlesTest {
             }
         }
     }
+
+    @Test
+    fun sudokuNaoEntregaErroEVerdeNuncaMente() {
+        val rnd = Random(3)
+        repeat(5) {
+            val (p, sol) = SudokuRules.generate(36, rnd)
+            val cells = p.copyOf()
+            val empty = (0 until 81).filter { p[it] == 0 }
+            // Um número errado que não repete nada: não pode ficar vermelho nem verde.
+            val i = empty.first { idx ->
+                (1..9).any { v -> v != sol[idx] && SudokuRules.conflicts(cells.copyOf().also { it[idx] = v }).none { it } }
+            }
+            val wrong = (1..9).first { v -> v != sol[i] && SudokuRules.conflicts(cells.copyOf().also { it[i] = v }).none { it } }
+            cells[i] = wrong
+            assertFalse(SudokuRules.conflicts(cells)[i])
+            assertFalse(SudokuRules.confirmed(p, cells)[i])
+            // Com tudo certo, cada casa preenchida pela lógica fica verde e nenhuma errada fica.
+            val full = sol.copyOf()
+            val ok = SudokuRules.confirmed(p, full)
+            assertTrue(empty.all { ok[it] })
+        }
+        // Repetido na linha fica vermelho.
+        val (p2, _) = SudokuRules.generate(36, Random(9))
+        val c2 = p2.copyOf()
+        val e = (0 until 81).first { p2[it] == 0 }
+        val r = e / 9
+        val same = (0 until 9).map { r * 9 + it }.first { p2[it] != 0 }
+        c2[e] = p2[same]
+        assertTrue(SudokuRules.conflicts(c2)[e])
+    }
 }

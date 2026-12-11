@@ -476,6 +476,8 @@ internal fun WordGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, actio
 // ---------- Jogo 3: Sudoku ----------
 
 private val ERRADO = Color(0xFFE0806F)
+private val CERTO = Color(0xFF6FBF7E)
+private val TALVEZ = Color(0xFFE2C062)
 
 @Composable
 internal fun SudokuGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, action: GameAction) {
@@ -535,23 +537,29 @@ internal fun SudokuGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, act
     action.hint = when {
         busy -> "montando…"
         solved -> "resolvido! " + pl(stats.wins, "resolvido", "resolvidos") + " · ${pts(stats.total)} pts"
-        else -> "vale ${worth()} pts · ${pts(stats.total)} no total"
+        else -> "vale ${worth()} pts · amarelo: talvez · verde: certo"
     }
     action.onClick = { buzz(Buzz.CLICK); newGame() }
 
-    fun groupDone(idx: List<Int>) = idx.all { cells[it] == solution[it] }
+    // Só mostra o que dá para saber pela lógica: vermelho = repetido, verde = provado certo.
+    val board = cells.toIntArray()
+    val conflict = if (cells.size == 81) SudokuRules.conflicts(board) else BooleanArray(81)
+    val proven = if (cells.size == 81 && puzzle.size == 81) SudokuRules.confirmed(puzzle, board) else BooleanArray(81)
+    fun groupDone(idx: List<Int>, ok: BooleanArray) = idx.all { puzzle[it] != 0 || ok[it] }
     fun put(v: Int) {
         if (selected !in 0 until 81 || puzzle.size != 81 || puzzle[selected] != 0 || solved) return
         val i = selected
         cells[i] = v
         save()
         if (v == 0) { buzz(Buzz.TICK); return }
-        if (v != solution[i]) {
+        val now = cells.toIntArray()
+        if (SudokuRules.conflicts(now)[i]) {
             errors++
             prefs.edit().putInt("sdk_erros", errors).apply()
             buzz(Buzz.ERRO)
             return
         }
+        val ok = SudokuRules.confirmed(puzzle, now)
         val r = i / 9
         val c = i % 9
         val row = (0 until 9).map { r * 9 + it }
@@ -562,7 +570,7 @@ internal fun SudokuGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, act
                 stats = FdsScore.finish(context, FdsGame.SUDOKU, worth(), win = true)
                 buzz(Buzz.HEAVY); listOf(0, 2, 4, 6).forEach { sound.note(it, 0.35f) }
             }
-            groupDone(row) || groupDone(col) || groupDone(box) -> { buzz(Buzz.CLICK); sound.note(v % 7, 0.35f) }
+            ok[i] && (groupDone(row, ok) || groupDone(col, ok) || groupDone(box, ok)) -> { buzz(Buzz.CLICK); sound.note(v % 7, 0.35f) }
             else -> buzz(Buzz.TICK)
         }
     }
@@ -612,8 +620,9 @@ internal fun SudokuGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, act
                             val given = puzzle[i] != 0
                             val color = when {
                                 given -> pal.ink
-                                v != solution[i] -> ERRADO
-                                else -> pal.accent
+                                conflict[i] -> ERRADO
+                                proven[i] || solved -> CERTO
+                                else -> TALVEZ
                             }
                             centerText(
                                 tm, v.toString(), tl + Offset(cell / 2, cell / 2),
@@ -634,7 +643,7 @@ internal fun SudokuGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, act
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
             for (v in 1..9) {
-                val done = cells.size == 81 && solution.size == 81 && (0 until 81).count { cells[it] == v && solution[it] == v } == 9
+                val done = cells.size == 81 && (0 until 81).count { cells[it] == v && !conflict[it] } == 9
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier

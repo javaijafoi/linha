@@ -536,7 +536,12 @@ internal fun SudokuGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, act
     action.hint = when {
         busy -> "montando…"
         solved -> "resolvido! " + pl(stats.wins, "resolvido", "resolvidos") + " · ${pts(stats.total)} pts"
-        else -> "vale ${worth()} pts · amarelo: talvez · verde: certo"
+        // A legenda segue as cores do tema (no Grade "certo" é azul e "talvez" é cinza).
+        else -> "vale ${worth()} pts · " + when (pal.tema) {
+            dev.javaijafoi.linha.data.Tema.GRADE -> "cinza: talvez · azul: certo"
+            dev.javaijafoi.linha.data.Tema.PAPEL -> "ocre: talvez · verde: certo"
+            else -> "amarelo: talvez · verde: certo"
+        }
     }
     action.onClick = { buzz(Buzz.CLICK); newGame() }
 

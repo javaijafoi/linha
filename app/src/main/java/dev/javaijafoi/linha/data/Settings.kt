@@ -417,10 +417,14 @@ class SettingsStore(context: Context) {
                 // 0.12.0 trocava a gaveta para "Lista A-Z" (sem ícones) ao escolher Papel, Cabine ou Grade.
                 // Na 0.12.1 o tema não mexe mais na gaveta; quem caiu nisso volta a ter ícones.
                 val tema = prefs.getString("tema", null)
-                if (!prefs.getBoolean("fix_0121_gaveta", false) && tema != null && tema != "classico" && f == DrawerFormat.LISTA) {
-                    prefs.edit().putBoolean("fix_0121_gaveta", true).putString("drawer_format", DrawerFormat.LISTA_ICONES.key).apply()
-                    DrawerFormat.LISTA_ICONES
-                } else f
+                // Vale uma vez só: quem depois escolher "Só nomes" de propósito não é desfeito.
+                if (prefs.getBoolean("fix_0121_gaveta", false)) f
+                else {
+                    val conserta = tema != null && tema != "classico" && f == DrawerFormat.LISTA
+                    prefs.edit().putBoolean("fix_0121_gaveta", true)
+                        .apply { if (conserta) putString("drawer_format", DrawerFormat.LISTA_ICONES.key) }.apply()
+                    if (conserta) DrawerFormat.LISTA_ICONES else f
+                }
             },
             defaultDrawerTab = DrawerTab.fromKey(prefs.getString("default_drawer_tab", null)),
             openKeyboardOnDrawer = prefs.getBoolean("open_keyboard_drawer", false),
@@ -632,6 +636,8 @@ class SettingsStore(context: Context) {
  * A gaveta (ícones, lista ou grade) e os ícones ficam como a pessoa deixou.
  */
 fun LauncherSettings.withTema(t: Tema): LauncherSettings {
+    // Tocar de novo no tema que já está não desfaz o que a pessoa ajustou nele.
+    if (t == tema) return this
     // Guarda como a pessoa tinha deixado a home (só na primeira troca saindo do Linha).
     val snap = if (tema == Tema.CLASSICO) listOf(tlStyle.key, density.key, clockSize.key, clockPos.key).joinToString("|") else preTema
     return when (t) {

@@ -410,7 +410,15 @@ class SettingsStore(context: Context) {
             tomorrowMode = TomorrowMode.fromKey(prefs.getString("tomorrow_mode", null)),
             favMode = FavMode.fromKey(prefs.getString("fav_mode", FavMode.ICONES.key)),
             searchBarMode = SearchBarMode.fromKey(prefs.getString("search_bar_mode", null)),
-            drawerFormat = DrawerFormat.fromKey(prefs.getString("drawer_format", null)),
+            drawerFormat = DrawerFormat.fromKey(prefs.getString("drawer_format", null)).let { f ->
+                // 0.12.0 trocava a gaveta para "Lista A-Z" (sem ícones) ao escolher Papel, Cabine ou Grade.
+                // Na 0.12.1 o tema não mexe mais na gaveta; quem caiu nisso volta a ter ícones.
+                val tema = prefs.getString("tema", null)
+                if (!prefs.getBoolean("fix_0121_gaveta", false) && tema != null && tema != "classico" && f == DrawerFormat.LISTA) {
+                    prefs.edit().putBoolean("fix_0121_gaveta", true).putString("drawer_format", DrawerFormat.LISTA_ICONES.key).apply()
+                    DrawerFormat.LISTA_ICONES
+                } else f
+            },
             defaultDrawerTab = DrawerTab.fromKey(prefs.getString("default_drawer_tab", null)),
             openKeyboardOnDrawer = prefs.getBoolean("open_keyboard_drawer", false),
             leftPanel = LeftPanel.fromKey(prefs.getString("left_panel", null)),
@@ -616,13 +624,13 @@ class SettingsStore(context: Context) {
 }
 
 /**
- * Escolher um tema também arruma a home e a gaveta do jeito de quem o desenhou.
- * Depois a pessoa pode mexer em cada opção à vontade.
+ * Escolher um tema também arruma a home do jeito de quem o desenhou.
+ * A gaveta (ícones, lista ou grade) e os ícones ficam como a pessoa deixou.
  */
 fun LauncherSettings.withTema(t: Tema): LauncherSettings = when (t) {
     Tema.CLASSICO -> copy(tema = t)
-    Tema.PAPEL -> copy(tema = t, tlStyle = TlStyle.LIMPO, density = Density.NORMAL, drawerFormat = DrawerFormat.LISTA, clockSize = ClockSize.G, clockPos = ClockPos.ESQUERDA)
-    Tema.CABINE -> copy(tema = t, tlStyle = TlStyle.CARTOES, density = Density.COMPACTA, drawerFormat = DrawerFormat.LISTA, clockSize = ClockSize.M, clockPos = ClockPos.ESQUERDA)
-    Tema.RECREIO -> copy(tema = t, tlStyle = TlStyle.CARTOES, density = Density.FOLGADA, drawerFormat = DrawerFormat.GRADE, clockSize = ClockSize.G, clockPos = ClockPos.ESQUERDA)
-    Tema.GRADE -> copy(tema = t, tlStyle = TlStyle.LIMPO, density = Density.FOLGADA, drawerFormat = DrawerFormat.LISTA, clockSize = ClockSize.G, clockPos = ClockPos.ESQUERDA)
+    Tema.PAPEL -> copy(tema = t, tlStyle = TlStyle.LIMPO, density = Density.NORMAL, clockSize = ClockSize.G, clockPos = ClockPos.ESQUERDA)
+    Tema.CABINE -> copy(tema = t, tlStyle = TlStyle.CARTOES, density = Density.COMPACTA, clockSize = ClockSize.M, clockPos = ClockPos.ESQUERDA)
+    Tema.RECREIO -> copy(tema = t, tlStyle = TlStyle.CARTOES, density = Density.FOLGADA, clockSize = ClockSize.G, clockPos = ClockPos.ESQUERDA)
+    Tema.GRADE -> copy(tema = t, tlStyle = TlStyle.LIMPO, density = Density.FOLGADA, clockSize = ClockSize.G, clockPos = ClockPos.ESQUERDA)
 }

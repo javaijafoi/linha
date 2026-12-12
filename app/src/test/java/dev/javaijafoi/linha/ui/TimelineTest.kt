@@ -173,4 +173,56 @@ class TimelineTest {
         val later = formatPreviewWhen(now, calAt(14, 15, addDays = 3), allDay = false)
         assertTrue(later.contains("14:15"))
     }
+
+    @Test
+    fun buildsMultiDaySectionsPinnedEmptyDayAndSingleDayFilter() {
+        val now = calAt(10, 0)
+        val day3Start = calAt(14, 0, addDays = 3)
+        val day7Start = calAt(9, 30, addDays = 7)
+        val pinnedEmptyKey = dayKeyFor(calAt(0, 0, addDays = 5))
+        val events = listOf(
+            CalEvent(1L, 10L, "Workshop", day3Start, day3Start + 3_600_000L, false, "Sala A", "Trabalho", 0),
+            CalEvent(2L, 10L, "Relatório", day7Start, day7Start + 3_600_000L, false, "", "Trabalho", 0)
+        )
+        val settings = LauncherSettings(selectedCalendarIds = setOf(10L), calendarFilterConfigured = true)
+
+        val model = buildTimeline(
+            nowMs = now,
+            settings = settings,
+            notifs = emptyList(),
+            events = events,
+            weather = null,
+            alarm = null,
+            horizonDays = 14,
+            pinnedDayKey = pinnedEmptyKey
+        )
+
+        assertEquals(3, model.futureDays.size)
+        assertEquals(dayKeyFor(day3Start), model.futureDays[0].dayKey)
+        assertEquals("Workshop", model.futureDays[0].entries.single().title)
+        assertEquals(pinnedEmptyKey, model.futureDays[1].dayKey)
+        assertTrue(model.futureDays[1].entries.isEmpty())
+        assertEquals(dayKeyFor(day7Start), model.futureDays[2].dayKey)
+        assertTrue(dayKeyFor(day3Start) in model.eventDayKeys)
+        assertTrue(dayKeyFor(day7Start) in model.eventDayKeys)
+
+        val filtered = buildSingleDayEntries(dayKeyFor(day7Start), now, settings, events, null)
+        assertEquals(1, filtered.size)
+        assertEquals("Relatório", filtered[0].title)
+        assertTrue(filtered[0].isNow)
+    }
+
+    @Test
+    fun splitsHiddenOlderNotificationsIntoExpandableList() {
+        val now = 1_700_000_000_000L
+        val s = LauncherSettings(pastHours = 1, groupNotifs = false)
+        val recent = NotifItem("r1", "com.wpp", "WhatsApp", "Ana", "Oi", now - 20 * 60_000L, null, emptyList(), true)
+        val older = NotifItem("o1", "com.gmail", "Gmail", "Gmail", "Fatura", now - 3 * 3_600_000L, null, emptyList(), true)
+
+        val model = buildTimeline(now, s, listOf(recent, older), emptyList(), null, null)
+        assertEquals(1, model.pastEntries.size)
+        assertEquals(1, model.hiddenPastCount)
+        assertEquals(1, model.hiddenPastEntries.size)
+        assertTrue(model.hiddenPastEntries.first().title.contains("Fatura"))
+    }
 }

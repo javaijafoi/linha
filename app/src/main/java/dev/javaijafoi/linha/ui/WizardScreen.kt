@@ -50,13 +50,16 @@ import dev.javaijafoi.linha.data.AppEntry
 import dev.javaijafoi.linha.data.Bg
 import dev.javaijafoi.linha.data.CalEvent
 import dev.javaijafoi.linha.data.CalendarAccount
+import dev.javaijafoi.linha.data.FavMode
 import dev.javaijafoi.linha.data.LauncherSettings
 import dev.javaijafoi.linha.data.normalizeSearchText
+import dev.javaijafoi.linha.data.restrictedSettingsHint
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WizardScreen(
     settings: LauncherSettings,
+    initialStep: Int = 0,
     apps: List<AppEntry>,
     calendars: List<CalendarAccount>,
     previewEvents: List<CalEvent>,
@@ -64,9 +67,13 @@ fun WizardScreen(
     hasCalendarPerm: Boolean,
     hasLocationPerm: Boolean,
     hasNotifAccess: Boolean,
+    hasContactsPerm: Boolean,
+    isDefaultHome: Boolean,
     onUpdateSettings: ((LauncherSettings) -> LauncherSettings) -> Unit,
     onRequestCalendarPerm: () -> Unit,
     onRequestLocationPerm: () -> Unit,
+    onRequestContactsPerm: () -> Unit,
+    onLeaveDefaultHome: () -> Unit,
     onOpenNotifSettings: () -> Unit,
     onOpenAppDetails: () -> Unit,
     onOpenHomeSettings: () -> Unit,
@@ -75,8 +82,9 @@ fun WizardScreen(
     onRemoveIcsFeed: (Long) -> Unit,
     onFinish: () -> Unit
 ) {
-    val pal = paletteFor(settings)
-    var step by remember { mutableIntStateOf(0) }
+    val pal = paletteFor(settings).forDarkUi()
+    val restrictedHint = remember { restrictedSettingsHint() }
+    var step by remember { mutableIntStateOf(initialStep.coerceIn(0, WIZARD_LAST_STEP)) }
     var favQuery by remember { mutableStateOf("") }
 
     Column(
@@ -93,14 +101,16 @@ fun WizardScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Passo ${step + 1} de 5",
+                text = "Passo ${step + 1} de ${WIZARD_LAST_STEP + 1}",
                 color = pal.accent,
                 fontFamily = pal.timeFont,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium
             )
-            Text(
-                text = "Pular",
+            // No último passo "Pular" não faz sentido (o botão de baixo já termina).
+            if (settings.wizardDone || step < WIZARD_LAST_STEP) Text(
+                // Aberto de novo pelos Ajustes/gaveta: não é "pular", é fechar.
+                text = if (settings.wizardDone) "Fechar" else "Pular",
                 color = pal.muted,
                 fontFamily = pal.primaryFont,
                 fontSize = 13.sp,
@@ -118,7 +128,7 @@ fun WizardScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            repeat(5) { idx ->
+            repeat(WIZARD_LAST_STEP + 1) { idx ->
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -143,7 +153,7 @@ fun WizardScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "Escolha a cor do destaque “agora” e o fundo da home. Você pode ajustar tudo depois.",
+                            text = "Escolha a cor do destaque “agora” e o fundo da home. Ícones (originais, de uma cor, desenhos do Linha ou pacotes de ícones) ficam em Ajustes > Personalização. Dá para mudar tudo depois.",
                             color = pal.muted,
                             fontFamily = pal.primaryFont,
                             fontSize = 14.sp
@@ -328,7 +338,9 @@ fun WizardScreen(
                     }
                 }
 
-                2 -> {
+                2 -> WizardDockStep(settings, apps, pal, onUpdateSettings)
+
+                3 -> {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -419,11 +431,11 @@ fun WizardScreen(
                     }
                 }
 
-                3 -> {
+                4 -> {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         item {
                             Text(
-                                text = "Notificações e Clima",
+                                text = "Notificações, pessoas e clima",
                                 color = pal.ink,
                                 fontFamily = pal.primaryFont,
                                 fontSize = 24.sp,
@@ -431,7 +443,7 @@ fun WizardScreen(
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = "Para mostrar mensagens acima do “agora” e o clima local.",
+                                text = "Tudo é lido só no aparelho. Cada permissão é opcional: sem ela, aquela parte some da home.",
                                 color = pal.muted,
                                 fontSize = 14.sp
                             )
@@ -464,10 +476,10 @@ fun WizardScreen(
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = pal.accent, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(8.dp))
-                                            Text("Dica para Poco / HyperOS", color = pal.accent, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                            Text("Se o Android bloquear", color = pal.accent, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                                         }
                                         Text(
-                                            text = "No HyperOS/Poco: 1) toque em “Ativar notificações” acima e tente ligar o Linha uma vez para disparar o aviso; 2) toque em “Abrir Info do App”, role até o fim da tela (ou menu ⋮) e toque em “Permitir configurações restritas”; 3) volte e ligue a chave.",
+                                            text = restrictedHint,
                                             color = pal.ink,
                                             fontSize = 12.5.sp,
                                             lineHeight = 18.sp
@@ -487,6 +499,20 @@ fun WizardScreen(
                         }
                         item {
                             WizardActionCard(
+                                title = if (hasContactsPerm) "Contatos ativos" else "Pessoas",
+                                subtitle = if (hasContactsPerm) {
+                                    "Pessoas aparecem na busca da gaveta (com Ligar e WhatsApp) e podem ir para o rodapé da home."
+                                } else {
+                                    "Opcional: achar pessoas na busca da gaveta e fixar quem você mais fala no rodapé da home."
+                                },
+                                buttonLabel = if (hasContactsPerm) "Permitida" else "Permitir contatos",
+                                pal = pal,
+                                active = hasContactsPerm,
+                                onClick = onRequestContactsPerm
+                            )
+                        }
+                        item {
+                            WizardActionCard(
                                 title = if (hasLocationPerm) "Localização aproximada ativa" else "Clima na sua região",
                                 subtitle = if (hasLocationPerm) {
                                     "Clima atualizado via Open-Meteo usando localização aproximada."
@@ -502,41 +528,61 @@ fun WizardScreen(
                     }
                 }
 
-                4 -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Text(
-                            text = "Tudo pronto!",
-                            color = pal.ink,
-                            fontFamily = pal.primaryFont,
-                            fontSize = 26.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "Dicas rápidas de uso no dia a dia:",
-                            color = pal.muted,
-                            fontSize = 14.sp
-                        )
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(pal.cardBg)
-                                .border(1.dp, pal.line, RoundedCornerShape(14.dp))
-                                .padding(14.dp)
-                        ) {
-                            Text("• Deslize para cima: abre a gaveta com suas abas", color = pal.ink, fontSize = 13.5.sp)
-                            Text("• Deslize para a direita: abre Discover ou Notícias", color = pal.ink, fontSize = 13.5.sp)
-                            Text("• Segure na tela inicial: abre os Ajustes completos", color = pal.ink, fontSize = 13.5.sp)
-                            Text("• Toque numa notificação: expande para responder ou silenciar", color = pal.ink, fontSize = 13.5.sp)
+                5 -> {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        item {
+                            Text(
+                                text = "Tudo pronto!",
+                                color = pal.ink,
+                                fontFamily = pal.primaryFont,
+                                fontSize = 26.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "Para começar:",
+                                color = pal.muted,
+                                fontSize = 14.sp
+                            )
                         }
-                        WizardActionCard(
-                            title = "Usar como launcher padrão",
-                            subtitle = "Faz o botão Início / gesto de voltar abrir o Linha automaticamente.",
-                            buttonLabel = "Escolher app de início",
-                            pal = pal,
-                            onClick = onOpenHomeSettings
-                        )
+                        item {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(9.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(pal.cardBg)
+                                    .border(1.dp, pal.line, RoundedCornerShape(14.dp))
+                                    .padding(14.dp)
+                            ) {
+                                WIZARD_TIPS.forEach { tip ->
+                                    Text("• $tip", color = pal.ink, fontSize = 13.5.sp, lineHeight = 19.sp)
+                                }
+                            }
+                        }
+                        item {
+                            WizardActionCard(
+                                title = if (isDefaultHome) "O Linha é a sua tela inicial" else "Usar como tela inicial",
+                                subtitle = if (isDefaultHome) {
+                                    "O botão/gesto de início já abre o Linha."
+                                } else {
+                                    "Faz o botão de início abrir o Linha."
+                                },
+                                buttonLabel = if (isDefaultHome) "Ativo" else "Usar o Linha como início",
+                                pal = pal,
+                                active = isDefaultHome,
+                                onClick = onOpenHomeSettings
+                            )
+                        }
+                        item {
+                            WizardActionCard(
+                                title = "Quer voltar ao launcher de antes?",
+                                subtitle = "Dá para voltar quando quiser, em Ajustes > Permissões e sistema.",
+                                buttonLabel = "Escolher outro app de início",
+                                pal = pal,
+                                onClick = onLeaveDefaultHome
+                            )
+                        }
                     }
                 }
             }
@@ -568,12 +614,12 @@ fun WizardScreen(
                     .clip(RoundedCornerShape(12.dp))
                     .background(pal.accent)
                     .clickable {
-                        if (step < 4) step += 1 else onFinish()
+                        if (step < WIZARD_LAST_STEP) step += 1 else onFinish()
                     }
                     .padding(horizontal = 22.dp, vertical = 12.dp)
             ) {
                 Text(
-                    text = if (step < 4) "Continuar" else "Começar a usar",
+                    text = if (step < WIZARD_LAST_STEP) "Continuar" else "Começar a usar",
                     color = Color.Black,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold
@@ -616,6 +662,137 @@ private fun WizardActionCard(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium
             )
+        }
+    }
+}
+
+/** Dicas do último passo do assistente (também testadas para não sumirem as novidades). */
+/** Passo "Escolha seus apps favoritos" (o botão da aba Favoritos vazia abre direto nele). */
+const val WIZARD_FAVORITES_STEP = 1
+
+internal val WIZARD_TIPS = listOf(
+    "Deslize para cima: gaveta de apps.",
+    "Segure na home: Ajustes.",
+    "Segure um app: fixar no rodapé ou trocar o ícone.",
+    "O sofá no topo liga e desliga o modo fim de semana."
+)
+
+/** Último passo ("Tudo pronto!"); os passos vão de 0 até ele. */
+const val WIZARD_LAST_STEP = 5
+
+/** Passo do rodapé: escolher até 5 apps, ou ficar sem ícones de propósito. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WizardDockStep(
+    settings: LauncherSettings,
+    apps: List<AppEntry>,
+    pal: Pal,
+    onUpdateSettings: ((LauncherSettings) -> LauncherSettings) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    val chosen = settings.dockItems.filter { it.startsWith("a:") }.map { it.drop(2) }
+    val q = normalizeSearchText(query)
+    val ordered = remember(apps, q, settings.favoritePackages) {
+        val base = if (q.isEmpty()) apps else apps.filter { it.normalizedLabel.contains(q) }
+        base.sortedBy { if (it.packageName in settings.favoritePackages) 0 else 1 }
+    }
+    val none = settings.favMode == FavMode.NENHUM
+    Column(modifier = Modifier.fillMaxSize()) {
+        Text(
+            text = "O que fica no rodapé",
+            color = pal.ink,
+            fontFamily = pal.primaryFont,
+            fontSize = 24.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = if (none) "Sem ícones: a home fica só com a linha do tempo."
+            else "Até 5 apps, sempre embaixo da home (${settings.dockItems.size} de 5).",
+            color = pal.muted,
+            fontSize = 13.5.sp
+        )
+        Spacer(Modifier.height(12.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(FavMode.ICONES, FavMode.NOMES, FavMode.NENHUM).forEach { m ->
+                val sel = settings.favMode == m
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(if (sel) pal.ink else pal.cardBg)
+                        .border(1.dp, if (sel) pal.ink else Color(0xFF33333A), RoundedCornerShape(9.dp))
+                        .clickable { onUpdateSettings { it.copy(favMode = m) } }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Text(m.label, color = if (sel) Color.Black else pal.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+        if (!none) {
+            Spacer(Modifier.height(12.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .border(1.dp, pal.line, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+                Icon(Icons.Rounded.Search, contentDescription = null, tint = pal.muted, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Box(modifier = Modifier.weight(1f)) {
+                    if (query.isEmpty()) Text("Filtrar apps...", color = pal.dim, fontSize = 14.sp)
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = pal.ink, fontSize = 14.sp, fontFamily = pal.primaryFont),
+                        cursorBrush = SolidColor(pal.accent),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            LazyColumn(modifier = Modifier.weight(1f)) {
+                items(ordered, key = { it.packageName }) { app ->
+                    val idx = chosen.indexOf(app.packageName)
+                    val on = idx >= 0
+                    val full = !on && settings.dockItems.size >= 5
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !full) {
+                                onUpdateSettings { cur ->
+                                    val key = "a:" + app.packageName
+                                    if (key in cur.dockItems) cur.copy(dockItems = cur.dockItems - key)
+                                    else if (cur.dockItems.size >= 5) cur
+                                    else cur.copy(dockItems = cur.dockItems + key)
+                                }
+                            }
+                            .padding(vertical = 10.dp, horizontal = 4.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(if (on) pal.accent else Color.Transparent)
+                                .border(1.dp, if (on) pal.accent else pal.line, CircleShape)
+                        ) {
+                            if (on) Text("${idx + 1}", color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = app.label,
+                            color = if (full) pal.dim else pal.ink,
+                            fontSize = 15.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
         }
     }
 }

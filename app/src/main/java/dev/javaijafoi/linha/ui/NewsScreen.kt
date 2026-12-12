@@ -46,7 +46,7 @@ fun NewsScreen(
     onRefresh: () -> Unit,
     onBackHome: () -> Unit
 ) {
-    val pal = paletteFor(settings)
+    val pal = paletteFor(settings).forDarkUi()
     val nowMs = System.currentTimeMillis()
 
     Column(

@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
@@ -398,7 +399,27 @@ fun HomeScreen(
                 )
             }
         ) {
-            HomeHeader(
+            if (pal.tema != Tema.CLASSICO) ThemedHeader(
+                settings = settings,
+                nowMs = data.nowMs,
+                weather = data.weather,
+                alarm = data.alarm,
+                nextEvent = remember(data.events, data.nowMs / 60_000L) {
+                    data.events.filter { !it.allDay && it.startMs > data.nowMs && it.startMs - data.nowMs < 24 * 3_600_000L }.minByOrNull { it.startMs }
+                },
+                pal = pal,
+                onOpenClock = actions.onOpenClock,
+                onToggleMonth = {
+                    haptic(HapticKind.TICK)
+                    monthExpanded = !monthExpanded
+                },
+                onOpenSettings = actions.onOpenSettings,
+                onOpenWeekend = actions.onOpenWeekend,
+                weekendOn = dev.javaijafoi.linha.data.Weekend.isActive(data.nowMs, settings),
+                onOpenDiscover = if (settings.discoverButton) {
+                    { actions.onHomeGesture(HomeGestureAction.DISCOVER) }
+                } else null
+            ) else HomeHeader(
                 settings = settings,
                 nowMs = data.nowMs,
                 weather = data.weather,
@@ -936,7 +957,8 @@ fun HomeScreen(
 
                     if (timeline.tomorrowEntries.isNotEmpty() || timeline.showTomorrowFull || pinnedDayKey == tomorrowKey) {
                         item(key = "day:$tomorrowKey") {
-                            Text(
+                            if (pal.tema != Tema.CLASSICO) ThemedDayHeader(timeline.tomorrowLabel, pal, 12)
+                            else Text(
                                 text = timeline.tomorrowLabel,
                                 color = pal.dim,
                                 fontFamily = pal.timeFont,
@@ -975,7 +997,8 @@ fun HomeScreen(
 
                     timeline.futureDays.forEach { sec ->
                         item(key = "day:${sec.dayKey}") {
-                            Text(
+                            if (pal.tema != Tema.CLASSICO) ThemedDayHeader(sec.headerLabel, pal, 14)
+                            else Text(
                                 text = sec.headerLabel,
                                 color = pal.dim,
                                 fontFamily = pal.timeFont,
@@ -1234,7 +1257,9 @@ fun HomeScreen(
                     )
                 }
         ) {
-            if (settings.searchBarMode == SearchBarMode.BARRA) {
+            if (settings.searchBarMode == SearchBarMode.BARRA && pal.tema != Tema.CLASSICO) {
+                ThemedSearchBar(pal) { actions.onOpenDrawer() }
+            } else if (settings.searchBarMode == SearchBarMode.BARRA) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1683,7 +1708,10 @@ private fun TimelineEntryRow(
         return
     }
     val timeW = if (pal.timeBold) FontWeight.Bold else FontWeight.Normal
-    val timeLabel = pal.t(entry.timeLabel)
+    val timeLabel = if (pal.tema == Tema.CABINE) {
+        val tag = when (entry.kind) { Kind.NOTIF -> "MSG"; Kind.EVENT -> "AGD"; Kind.WEATHER -> "WX"; Kind.ALARM -> "ALM" }
+        pal.t(entry.timeLabel) + "  " + tag
+    } else pal.t(entry.timeLabel)
 
     when (style) {
         TlStyle.LINHA -> {
@@ -1749,6 +1777,11 @@ private fun TimelineEntryRow(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(
+                        if (pal.tema == Tema.PAPEL) Modifier.drawBehind {
+                            drawLine(pal.line, androidx.compose.ui.geometry.Offset(0f, size.height), androidx.compose.ui.geometry.Offset(size.width, size.height), 1.dp.toPx())
+                        } else Modifier
+                    )
                     .alpha(rowAlpha)
                     .clickable { onClick() }
                     .padding(vertical = padDp.dp)
@@ -1993,5 +2026,278 @@ private fun ActionPill(label: String, textColor: Color, pal: Pal, onClick: () ->
             .padding(horizontal = 10.dp, vertical = 5.dp)
     ) {
         Text(label, color = textColor, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+// ---------- Temas: peças da home desenhadas como nos mockups ----------
+
+private val ptBrTema = java.util.Locale("pt", "BR")
+
+private fun fmt(p: String, ms: Long) = java.text.SimpleDateFormat(p, ptBrTema).format(java.util.Date(ms)).replace(".", "")
+
+/** Ícones discretos do topo (Discover, fim de semana, Ajustes), iguais em todos os temas. */
+@Composable
+private fun ThemedHeaderIcons(
+    pal: Pal,
+    weekendOn: Boolean,
+    onOpenWeekend: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenDiscover: (() -> Unit)?
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (onOpenDiscover != null) {
+            Icon(
+                Icons.Rounded.Explore, contentDescription = "Google Discover", tint = pal.dim,
+                modifier = Modifier.size(19.dp).clickable { onOpenDiscover() }
+            )
+        }
+        WeekendSwitch(weekendOn, pal, 19.dp, onOpenWeekend)
+        Icon(
+            Icons.Rounded.Settings, contentDescription = "Ajustes", tint = pal.dim,
+            modifier = Modifier.size(19.dp).clickable { onOpenSettings() }
+        )
+    }
+}
+
+/** "T−36 MIN", "T−2H10" — quanto falta para o próximo compromisso (Cabine). */
+private fun tMinus(nowMs: Long, startMs: Long): String {
+    val min = ((startMs - nowMs) / 60_000L).coerceAtLeast(0)
+    return if (min < 60) "T−$min MIN" else "T−${min / 60}H${"%02d".format(min % 60)}"
+}
+
+@Composable
+private fun ThemedHeader(
+    settings: LauncherSettings,
+    nowMs: Long,
+    weather: Weather?,
+    alarm: AlarmInfo?,
+    nextEvent: CalEvent?,
+    pal: Pal,
+    onOpenClock: () -> Unit,
+    onToggleMonth: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenWeekend: () -> Unit,
+    weekendOn: Boolean,
+    onOpenDiscover: (() -> Unit)?
+) {
+    val showWx = settings.weatherMode != WeatherMode.AVISOS && weather != null
+    val icons = @Composable { ThemedHeaderIcons(pal, weekendOn, onOpenWeekend, onOpenSettings, onOpenDiscover) }
+    val time = formatHHmm(nowMs)
+    when (pal.tema) {
+        // Marta: cabeçalho de jornal, fio duplo, relógio em serifa e o tempo como nota ao lado.
+        Tema.PAPEL -> Column(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    fmt("EEEE, d 'de' MMMM", nowMs).uppercase(ptBrTema), color = pal.muted, fontFamily = pal.primaryFont,
+                    fontSize = 11.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.4.sp, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).clickable { onToggleMonth() }
+                )
+                icons()
+            }
+            Spacer(Modifier.height(8.dp))
+            Box(Modifier.fillMaxWidth().height(2.dp).background(pal.ink))
+            Spacer(Modifier.height(2.dp))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(pal.ink))
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    time, color = pal.ink, fontFamily = pal.primaryFont, fontSize = 80.sp, lineHeight = 80.sp,
+                    fontWeight = FontWeight.Normal, letterSpacing = (-1.5).sp,
+                    modifier = Modifier.clickable { onOpenClock() }
+                )
+                Spacer(Modifier.weight(1f))
+                if (showWx && weather != null) {
+                    Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(bottom = 8.dp).clickable { onToggleMonth() }) {
+                        Text("${weather.tempC}°", color = pal.ink, fontFamily = pal.primaryFont, fontSize = 30.sp, lineHeight = 30.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            "${weather.desc}, mín. ${weather.minC}°", color = pal.muted, fontFamily = pal.primaryFont,
+                            fontSize = 14.sp, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic, maxLines = 1
+                        )
+                        Text(weather.cityLabel, color = pal.muted, fontFamily = pal.primaryFont, fontSize = 12.sp, maxLines = 1)
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(pal.ink))
+        }
+
+        // Kenji: painel de instrumentos. Relógio em caixa, contagem para o próximo, três mostradores.
+        Tema.CABINE -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    fmt("EEE d MMM", nowMs).uppercase(ptBrTema) + (if (showWx && weather != null) "  ·  " + weather.cityLabel.uppercase(ptBrTema) else ""),
+                    color = pal.muted, fontFamily = pal.primaryFont, fontSize = 12.sp, letterSpacing = 0.6.sp, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).clickable { onToggleMonth() }
+                )
+                icons()
+            }
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    Modifier.weight(1f).fillMaxHeight().border(1.dp, pal.line).clickable { onOpenClock() }.padding(horizontal = 10.dp, vertical = 8.dp)
+                ) {
+                    Text("HORA LOCAL", color = pal.muted, fontFamily = pal.primaryFont, fontSize = 10.sp, letterSpacing = 1.sp)
+                    Text(time, color = pal.ink, fontFamily = pal.primaryFont, fontSize = 50.sp, lineHeight = 54.sp, fontWeight = FontWeight.Medium, letterSpacing = (-1.5).sp)
+                }
+                if (nextEvent != null) {
+                    Column(
+                        Modifier.width(132.dp).fillMaxHeight().border(1.dp, pal.accent).padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("PRÓXIMO", color = pal.accent, fontFamily = pal.primaryFont, fontSize = 10.sp, letterSpacing = 1.sp)
+                        Text(tMinus(nowMs, nextEvent.startMs), color = pal.accent, fontFamily = pal.primaryFont, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(
+                            formatHHmm(nextEvent.startMs) + " " + nextEvent.title.uppercase(ptBrTema), color = pal.ink, fontFamily = pal.primaryFont,
+                            fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                @Composable
+                fun Gauge(label: String, value: String, color: Color, hot: Boolean, onClick: () -> Unit) {
+                    Column(
+                        Modifier.weight(1f).border(1.dp, if (hot) pal.accent else pal.line).clickable { onClick() }.padding(horizontal = 8.dp, vertical = 6.dp)
+                    ) {
+                        Text(label, color = if (hot) pal.accent else pal.muted, fontFamily = pal.primaryFont, fontSize = 9.5.sp, letterSpacing = 0.8.sp, maxLines = 1)
+                        Text(value, color = color, fontFamily = pal.primaryFont, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Gauge("TEMPO", if (weather != null) "${weather.tempC}° ${weather.desc.uppercase(ptBrTema)}" else "--", pal.ink, false, onToggleMonth)
+                Gauge("ALARME", if (alarm != null) "● " + formatHHmm(alarm.triggerMs) else "DESL.", if (alarm != null) Color(0xFF7BE08F) else pal.muted, false, onOpenClock)
+                val rain = weather?.rainAlertEpochMs
+                if (rain != null) Gauge("CHUVA", fmt("HH'H'", rain), pal.accent, true, onToggleMonth)
+                else Gauge("MÁX/MÍN", if (weather != null) "${weather.maxC}°/${weather.minC}°" else "--", pal.ink, false, onToggleMonth)
+            }
+        }
+
+        // Bia: relógio gordo, data numa pílula e o tempo num selo redondo meio torto.
+        Tema.RECREIO -> Box(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 18.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        time, color = pal.ink, fontFamily = pal.primaryFont, fontSize = 72.sp, lineHeight = 72.sp,
+                        fontWeight = FontWeight.Bold, letterSpacing = (-2).sp, modifier = Modifier.clickable { onOpenClock() }
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Box(
+                        Modifier.clip(RoundedCornerShape(50)).background(pal.ink).clickable { onToggleMonth() }.padding(horizontal = 12.dp, vertical = 5.dp)
+                    ) { Text(fmt("EEEE, d MMM", nowMs), color = pal.onAccent, fontFamily = pal.primaryFont, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+                }
+                if (showWx && weather != null) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .size(92.dp)
+                            .graphicsLayer { rotationZ = -6f }
+                            .clip(CircleShape)
+                            .background(pal.cardWeather)
+                            .clickable { onToggleMonth() }
+                    ) {
+                        Text("${weather.tempC}°", color = pal.onCard, fontFamily = pal.primaryFont, fontSize = 26.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold)
+                        Text(weather.desc, color = pal.onCard, fontFamily = pal.primaryFont, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 8.dp))
+                    }
+                }
+            }
+            Box(Modifier.align(Alignment.TopEnd)) { icons() }
+        }
+
+        // Ingrid: duas notas em negrito no alto e o relógio gigante ocupando a largura.
+        else -> Column(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    fmt("EEE d.MM", nowMs).replaceFirstChar { it.uppercase() }, color = pal.ink, fontFamily = pal.primaryFont,
+                    fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onToggleMonth() }
+                )
+                Spacer(Modifier.weight(1f))
+                if (showWx && weather != null) {
+                    Text(
+                        "${weather.tempC}° ${weather.desc.replaceFirstChar { it.uppercase() }}", color = pal.ink, fontFamily = pal.primaryFont,
+                        fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(end = 12.dp).clickable { onToggleMonth() }
+                    )
+                }
+                icons()
+            }
+            Text(
+                time, color = pal.ink, fontFamily = pal.primaryFont, fontSize = 116.sp, lineHeight = 108.sp,
+                fontWeight = FontWeight.Black, letterSpacing = (-6).sp, maxLines = 1, softWrap = false,
+                modifier = Modifier.offset(x = (-5).dp).clickable { onOpenClock() }
+            )
+        }
+    }
+}
+
+/** Cabeçalho de cada dia na linha do tempo. A primeira parte vai grande; o resto (data, tempo) vem miúdo. */
+@Composable
+private fun ThemedDayHeader(label: String, pal: Pal, topPad: Int) {
+    val parts = label.split(" · ")
+    val head = parts.first().replaceFirstChar { it.uppercase() }
+    val rest = parts.drop(1).joinToString(" · ")
+    when (pal.tema) {
+        Tema.PAPEL -> Column(Modifier.fillMaxWidth().padding(top = (topPad + 6).dp, bottom = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(head, color = pal.ink, fontFamily = pal.primaryFont, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.width(8.dp))
+                Box(Modifier.weight(1f).height(1.dp).background(pal.ink))
+            }
+            if (rest.isNotEmpty()) Text(rest, color = pal.muted, fontFamily = pal.primaryFont, fontSize = 13.sp, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+        }
+        Tema.CABINE -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = (topPad + 2).dp, bottom = 4.dp)) {
+            Text(label.uppercase(ptBrTema), color = pal.muted, fontFamily = pal.primaryFont, fontSize = 10.5.sp, letterSpacing = 1.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.width(8.dp))
+            androidx.compose.foundation.Canvas(Modifier.weight(1f).height(1.dp)) {
+                drawLine(
+                    pal.line, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Offset(size.width, 0f), 1.dp.toPx(),
+                    pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6f, 6f))
+                )
+            }
+        }
+        Tema.RECREIO -> Text(
+            label.lowercase(ptBrTema), color = pal.muted, fontFamily = pal.primaryFont, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(top = (topPad + 4).dp, bottom = 4.dp)
+        )
+        else -> Column(Modifier.fillMaxWidth().padding(top = (topPad + 12).dp, bottom = 6.dp)) {
+            Text(head, color = pal.ink, fontFamily = pal.primaryFont, fontSize = 30.sp, lineHeight = 32.sp, fontWeight = FontWeight.Black, letterSpacing = (-1).sp)
+            if (rest.isNotEmpty()) Text(rest, color = pal.muted, fontFamily = pal.primaryFont, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
+/** Barra de busca do rodapé no jeito de cada tema. */
+@Composable
+private fun ThemedSearchBar(pal: Pal, onClick: () -> Unit) {
+    when (pal.tema) {
+        Tema.PAPEL -> Column(Modifier.fillMaxWidth().clickable { onClick() }) {
+            Box(Modifier.fillMaxWidth().height(2.dp).background(pal.ink))
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 11.dp)) {
+                Icon(Icons.Rounded.Search, contentDescription = null, tint = pal.ink, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(10.dp))
+                Text("Procurar apps, contatos…", color = pal.muted, fontFamily = pal.primaryFont, fontSize = 17.sp, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+            }
+        }
+        Tema.CABINE -> Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().border(1.dp, pal.accent).clickable { onClick() }.padding(horizontal = 12.dp, vertical = 12.dp)
+        ) {
+            Text(">", color = pal.accent, fontFamily = pal.primaryFont, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(8.dp))
+            Text("BUSCAR_", color = pal.muted, fontFamily = pal.primaryFont, fontSize = 15.sp)
+        }
+        Tema.RECREIO -> Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(50)).background(pal.ink).clickable { onClick() }.padding(horizontal = 16.dp)
+        ) {
+            Icon(Icons.Rounded.Search, contentDescription = null, tint = pal.onAccent, modifier = Modifier.size(19.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("buscar…", color = pal.onAccent, fontFamily = pal.primaryFont, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        }
+        else -> Column(Modifier.fillMaxWidth().clickable { onClick() }) {
+            Box(Modifier.fillMaxWidth().height(4.dp).background(pal.ink))
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 10.dp)) {
+                Text("Buscar", color = pal.ink, fontFamily = pal.primaryFont, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Icon(Icons.Rounded.Search, contentDescription = null, tint = pal.ink, modifier = Modifier.size(22.dp))
+            }
+        }
     }
 }

@@ -411,27 +411,42 @@ fun DrawerScreen(
             // Tabs row with live sliding indicator
             val tabBounds = remember { mutableStateMapOf<Int, Pair<Float, Float>>() }
             val density = LocalDensity.current
+            val boxed = pal.tema == Tema.CABINE || pal.tema == Tema.RECREIO
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    horizontalArrangement = Arrangement.spacedBy(if (pal.tema == Tema.CABINE) 0.dp else if (boxed) 6.dp else 16.dp)
                 ) {
                     tabs.forEachIndexed { idx, tab ->
                         val active = pagerState.currentPage == idx
                         Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .onGloballyPositioned { coords ->
                                     tabBounds[idx] = coords.positionInParent().x to coords.size.width.toFloat()
                                 }
+                                .then(
+                                    when (pal.tema) {
+                                        // Cabine: teclas retas lado a lado; a ativa acende em âmbar.
+                                        Tema.CABINE -> Modifier.weight(1f)
+                                            .background(if (active) pal.accent else Color.Transparent)
+                                            .border(1.dp, if (active) pal.accent else pal.line)
+                                        // Recreio: pílulas; a ativa fica amarela.
+                                        Tema.RECREIO -> Modifier.clip(RoundedCornerShape(50))
+                                            .background(if (active) pal.accent else pal.surface)
+                                        else -> Modifier
+                                    }
+                                )
                                 .clickable {
                                     haptic(HapticKind.TICK)
                                     scope.launch { pagerState.animateScrollToPage(idx) }
                                 }
-                                .padding(vertical = 6.dp)
+                                .padding(vertical = if (boxed) 10.dp else 6.dp, horizontal = if (pal.tema == Tema.RECREIO) 11.dp else 0.dp)
                         ) {
                             Text(
                                 text = pal.t(tab.label),
-                                color = if (active) (if (pal.tema == Tema.GRADE) pal.accent else pal.ink) else pal.muted,
+                                color = if (active) (if (pal.tema == Tema.GRADE) pal.accent else if (boxed) pal.onAccent else pal.ink) else pal.muted,
+                                maxLines = 1,
                                 fontFamily = pal.primaryFont,
                                 fontSize = if (pal.tema == Tema.PAPEL || pal.tema == Tema.GRADE) 14.5.sp else 13.sp,
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
@@ -443,7 +458,7 @@ fun DrawerScreen(
                 val cur = pagerState.currentPage
                 val frac = pagerState.currentPageOffsetFraction
                 val curBox = tabBounds[cur]
-                if (curBox != null) {
+                if (curBox != null && !boxed) {
                     val adjIdx = if (frac >= 0f) (cur + 1).coerceAtMost(tabs.lastIndex) else (cur - 1).coerceAtLeast(0)
                     val adjBox = tabBounds[adjIdx] ?: curBox
                     val t = abs(frac).coerceIn(0f, 1f)
@@ -459,10 +474,10 @@ fun DrawerScreen(
                         )
                     }
                 }
-                Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(pal.line))
+                if (!boxed) Box(modifier = Modifier.fillMaxWidth().height(if (pal.tema == Tema.PAPEL) 1.dp else 1.dp).background(if (pal.tema == Tema.PAPEL) pal.ink else pal.line))
             }
 
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(if (boxed) 10.dp else 6.dp))
 
             HorizontalPager(
                 state = pagerState,
@@ -850,14 +865,35 @@ private fun AppCollection(
             if (showAlphaIndex) {
                 grouped.forEach { (letter, groupApps) ->
                     item(key = "hdr:$letter") {
-                        Text(
-                            text = letter,
-                            color = pal.accent,
-                            fontFamily = pal.timeFont,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
-                        )
+                        when (pal.tema) {
+                            // Papel: capitular grande em vermelho, com fio fino, como índice de jornal.
+                            Tema.PAPEL -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 14.dp, bottom = 2.dp)) {
+                                Text(letter, color = pal.accent, fontFamily = pal.primaryFont, fontSize = 40.sp, lineHeight = 42.sp, fontWeight = FontWeight.Medium)
+                                Spacer(Modifier.width(10.dp))
+                                Box(Modifier.weight(1f).height(1.dp).background(pal.line))
+                            }
+                            Tema.CABINE -> Text(
+                                "── $letter ──", color = pal.muted, fontFamily = pal.timeFont, fontSize = 11.sp,
+                                letterSpacing = 1.sp, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
+                            )
+                            Tema.RECREIO -> Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(top = 12.dp, bottom = 4.dp).size(30.dp).clip(CircleShape).background(pal.accent)
+                            ) { Text(letter, color = pal.onAccent, fontFamily = pal.primaryFont, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+                            // Grade: letra em preto pesado, grande, sem enfeite.
+                            Tema.GRADE -> Text(
+                                letter, color = pal.ink, fontFamily = pal.primaryFont, fontSize = 34.sp, lineHeight = 36.sp,
+                                fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 16.dp, bottom = 2.dp)
+                            )
+                            else -> Text(
+                                text = letter,
+                                color = pal.accent,
+                                fontFamily = pal.timeFont,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
+                            )
+                        }
                     }
                     items(groupApps, key = { it.packageName }) { app ->
                         AppRowItem(

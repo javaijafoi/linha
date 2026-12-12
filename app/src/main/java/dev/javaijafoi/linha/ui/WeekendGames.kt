@@ -223,13 +223,13 @@ internal fun Chips(options: List<String>, selected: Int, pal: Pal, onPick: (Int)
             val sel = i == selected
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(9.dp))
+                    .clip(RoundedCornerShape(gameSkin(pal).smallCorner))
                     .background(if (sel) pal.ink else pal.cardBg)
-                    .border(1.dp, if (sel) pal.ink else Color(0xFF33333A), RoundedCornerShape(9.dp))
+                    .border(1.dp, if (sel) pal.ink else pal.line, RoundedCornerShape(gameSkin(pal).smallCorner))
                     .clickable { onPick(i) }
                     .padding(horizontal = 12.dp, vertical = 6.dp)
             ) {
-                Text(label, color = if (sel) Color.Black else pal.ink, fontFamily = pal.primaryFont, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text(pal.t(label), color = if (sel) pal.bgTop else pal.ink, fontFamily = pal.primaryFont, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             }
         }
     }
@@ -242,9 +242,6 @@ private fun DrawScope.centerText(tm: TextMeasurer, text: String, center: Offset,
 
 // ---------- Jogo 2: Palavra (5 letras) ----------
 
-private val VERDE = Color(0xFF4E9F5D)
-private val AMARELO = Color(0xFFC29A3A)
-private val FORA_COR = Color(0xFF2A2A2F)
 
 /**
  * Palavras de 5 letras: assets/palavras5.txt (para aceitar palpites; tirada das listas br.ispell
@@ -268,6 +265,7 @@ private object WordBank {
 
 @Composable
 internal fun WordGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, action: GameAction) {
+    val sk = remember(pal) { gameSkin(pal) }
     val context = LocalContext.current
     val prefs = remember { fdsPrefs(context) }
     var ready by remember { mutableStateOf(WordBank.all != null) }
@@ -393,10 +391,10 @@ internal fun WordGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, actio
                     for (i in 0 until 5) {
                         val mark = marks?.get(i)
                         val target = when (mark) {
-                            LetterMark.CERTA -> VERDE
-                            LetterMark.LUGAR -> AMARELO
-                            LetterMark.FORA -> FORA_COR
-                            null -> Color.Transparent
+                            LetterMark.CERTA -> sk.good
+                            LetterMark.LUGAR -> sk.maybe
+                            LetterMark.FORA -> sk.out
+                            null -> sk.cell
                         }
                         val bg by animateColorAsState(target, tween(260, delayMillis = if (mark != null) i * 110 else 0), label = "pal")
                         val ch = shown.getOrNull(i)?.toString() ?: ""
@@ -405,19 +403,19 @@ internal fun WordGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, actio
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxSize()
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(sk.smallCorner))
                                 .background(bg)
                                 .border(
-                                    1.dp,
+                                    if (ch.isNotEmpty() && mark == null) 2.dp else 1.dp,
                                     when {
                                         mark != null -> Color.Transparent
                                         ch.isNotEmpty() -> pal.muted
-                                        else -> pal.line
+                                        else -> sk.gridThin
                                     },
-                                    RoundedCornerShape(8.dp)
+                                    RoundedCornerShape(sk.smallCorner)
                                 )
                         ) {
-                            Text(ch, color = pal.ink, fontFamily = pal.primaryFont, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                            Text(ch, color = when (mark) { null -> pal.ink; LetterMark.FORA -> sk.onOut; else -> sk.onMark }, fontFamily = pal.primaryFont, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -439,18 +437,19 @@ internal fun WordGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, actio
                         val wide = k == '<' || k == '>'
                         val mark = keyMarks[k]
                         val bg = when (mark) {
-                            LetterMark.CERTA -> VERDE
-                            LetterMark.LUGAR -> AMARELO
-                            LetterMark.FORA -> Color(0xFF1B1B1F)
-                            null -> Color(0xFF34343A)
+                            LetterMark.CERTA -> sk.good
+                            LetterMark.LUGAR -> sk.maybe
+                            LetterMark.FORA -> sk.keyOut
+                            null -> sk.key
                         }
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .weight(if (wide) 1.5f else 1f)
                                 .height(46.dp)
-                                .clip(RoundedCornerShape(7.dp))
+                                .clip(RoundedCornerShape(sk.smallCorner))
                                 .background(bg)
+                                .then(if (pal.tema == dev.javaijafoi.linha.data.Tema.CABINE && mark == null) Modifier.border(1.dp, sk.gridThin, RoundedCornerShape(0.dp)) else Modifier)
                                 .clickable {
                                     when (k) {
                                         '<' -> erase()
@@ -461,7 +460,7 @@ internal fun WordGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, actio
                         ) {
                             Text(
                                 when (k) { '<' -> "⌫"; '>' -> "ok"; else -> k.toString() },
-                                color = if (mark == LetterMark.FORA) pal.dim else pal.ink,
+                                color = when (mark) { LetterMark.FORA -> sk.onKeyOut; null -> sk.onKey; else -> sk.onMark },
                                 fontFamily = pal.primaryFont,
                                 fontSize = if (wide) 15.sp else 16.sp,
                                 fontWeight = FontWeight.Medium
@@ -477,12 +476,10 @@ internal fun WordGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, actio
 
 // ---------- Jogo 3: Sudoku ----------
 
-private val ERRADO = Color(0xFFE0806F)
-private val CERTO = Color(0xFF6FBF7E)
-private val TALVEZ = Color(0xFFE2C062)
 
 @Composable
 internal fun SudokuGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, action: GameAction) {
+    val sk = remember(pal) { gameSkin(pal) }
     val context = LocalContext.current
     val prefs = remember { fdsPrefs(context) }
     val scope = rememberCoroutineScope()
@@ -613,7 +610,7 @@ internal fun SudokuGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, act
                         val bg = when {
                             i == selected -> pal.accent.copy(alpha = 0.28f)
                             selVal != 0 && cells[i] == selVal -> pal.accent.copy(alpha = 0.13f)
-                            related -> Color.White.copy(alpha = 0.05f)
+                            related -> sk.related
                             else -> Color.Transparent
                         }
                         if (bg != Color.Transparent) drawRect(bg, tl, Size(cell, cell))
@@ -622,9 +619,9 @@ internal fun SudokuGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, act
                             val given = puzzle[i] != 0
                             val color = when {
                                 given -> pal.ink
-                                conflict[i] -> ERRADO
-                                proven[i] || solved -> CERTO
-                                else -> TALVEZ
+                                conflict[i] -> sk.bad
+                                proven[i] || solved -> sk.ok
+                                else -> sk.unsure
                             }
                             centerText(
                                 tm, v.toString(), tl + Offset(cell / 2, cell / 2),
@@ -635,7 +632,7 @@ internal fun SudokuGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, act
                     for (k in 0..9) {
                         val thick = k % 3 == 0
                         val w = if (thick) 2.dp.toPx() else 1.dp.toPx()
-                        val col = if (thick) Color(0xFF5A5A62) else pal.line
+                        val col = if (thick) sk.gridThick else sk.gridThin
                         drawLine(col, Offset(k * cell, 0f), Offset(k * cell, side), w)
                         drawLine(col, Offset(0f, k * cell), Offset(side, k * cell), w)
                     }
@@ -651,12 +648,12 @@ internal fun SudokuGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, act
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (done) Color.Transparent else Color(0xFF2A2A30))
-                        .border(1.dp, pal.line, RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(sk.smallCorner))
+                        .background(if (done) Color.Transparent else sk.key)
+                        .border(1.dp, sk.gridThin, RoundedCornerShape(sk.smallCorner))
                         .clickable(enabled = !done) { put(v) }
                 ) {
-                    Text(v.toString(), color = if (done) pal.dim else pal.ink, fontFamily = pal.primaryFont, fontSize = 20.sp)
+                    Text(v.toString(), color = if (done) sk.onKeyOut else sk.onKey, fontFamily = pal.primaryFont, fontSize = 20.sp)
                 }
             }
         }
@@ -675,6 +672,7 @@ internal fun SudokuGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, act
 
 @Composable
 internal fun MergeGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, action: GameAction) {
+    val sk = remember(pal) { gameSkin(pal) }
     val context = LocalContext.current
     val prefs = remember { fdsPrefs(context) }
     var cells by remember {
@@ -765,21 +763,24 @@ internal fun MergeGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, acti
             val side = min(size.width, size.height)
             val gap = side * 0.025f
             val cell = (side - gap * 5) / 4f
-            drawRoundRect(Color(0xFF16161A), size = Size(side, side), cornerRadius = CornerRadius(14.dp.toPx()))
+            drawRoundRect(sk.board, size = Size(side, side), cornerRadius = CornerRadius(sk.corner.toPx()))
             for (i in 0 until 16) {
                 val r = i / 4
                 val c = i % 4
                 val tl = Offset(gap + c * (cell + gap), gap + r * (cell + gap))
                 val v = cells[i]
                 val step = if (v == 0) 0f else ((ln(v.toDouble()) / ln(2.0)).toFloat() / 11f).coerceIn(0f, 1f)
-                val bg = if (v == 0) Color(0xFF222227) else lerp(Color(0xFF34343B), pal.accent, step)
-                drawRoundRect(bg, tl, Size(cell, cell), CornerRadius(10.dp.toPx()))
+                val bg = if (v == 0) sk.tileEmpty else lerp(sk.tileLow, sk.tileHot, step)
+                drawRoundRect(bg, tl, Size(cell, cell), CornerRadius((sk.corner * 0.7f).toPx()))
+                if (v != 0 && (pal.tema == dev.javaijafoi.linha.data.Tema.CABINE || pal.tema == dev.javaijafoi.linha.data.Tema.PAPEL)) {
+                    drawRoundRect(sk.gridThick, tl, Size(cell, cell), CornerRadius((sk.corner * 0.7f).toPx()), style = Stroke(1.dp.toPx()))
+                }
                 if (v != 0) {
                     val txt = v.toString()
                     val fs = cell * (if (txt.length <= 2) 0.42f else if (txt.length == 3) 0.34f else 0.27f)
                     centerText(
                         tm, txt, tl + Offset(cell / 2, cell / 2),
-                        TextStyle(color = if (step > 0.55f) Color.Black else pal.ink, fontSize = (fs / density).sp, fontFamily = pal.primaryFont, fontWeight = FontWeight.SemiBold)
+                        TextStyle(color = inkOn(bg, sk.onTileHot, sk.onTileLow), fontSize = (fs / density).sp, fontFamily = pal.primaryFont, fontWeight = FontWeight.SemiBold)
                     )
                 }
             }
@@ -789,13 +790,9 @@ internal fun MergeGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, acti
 
 // ---------- Jogo 5: Cores (ligar os pontos) ----------
 
-private val FLOW_CORES = listOf(
-    Color(0xFFE57373), Color(0xFF64B5F6), Color(0xFFFFD54F), Color(0xFF81C784),
-    Color(0xFFBA68C8), Color(0xFFFF8A65), Color(0xFF4DD0E1), Color(0xFFF48FB1)
-)
-
 @Composable
 internal fun FlowGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, action: GameAction) {
+    val sk = remember(pal) { gameSkin(pal) }
     val context = LocalContext.current
     val prefs = remember { fdsPrefs(context) }
     var level by remember { mutableIntStateOf(prefs.getInt("cores_nivel", 0)) }
@@ -931,18 +928,18 @@ internal fun FlowGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, actio
                 val side = min(size.width, size.height)
                 val cs = side / n
                 fun center(i: Int) = Offset((i % n + 0.5f) * cs, (i / n + 0.5f) * cs)
-                drawRoundRect(Color(0xFF141417), size = Size(side, side), cornerRadius = CornerRadius(12.dp.toPx()))
+                drawRoundRect(sk.board, size = Size(side, side), cornerRadius = CornerRadius(sk.corner.toPx()))
                 paths.forEachIndexed { k, path ->
-                    val col = FLOW_CORES[k % FLOW_CORES.size]
+                    val col = sk.flow[k % sk.flow.size]
                     path.forEach { i -> drawRect(col.copy(alpha = 0.16f), Offset((i % n) * cs, (i / n) * cs), Size(cs, cs)) }
                 }
                 for (k in 1 until n) {
-                    drawLine(pal.line, Offset(k * cs, 0f), Offset(k * cs, side), 1.dp.toPx())
-                    drawLine(pal.line, Offset(0f, k * cs), Offset(side, k * cs), 1.dp.toPx())
+                    drawLine(sk.gridThin, Offset(k * cs, 0f), Offset(k * cs, side), 1.dp.toPx())
+                    drawLine(sk.gridThin, Offset(0f, k * cs), Offset(side, k * cs), 1.dp.toPx())
                 }
                 paths.forEachIndexed { k, path ->
                     if (path.size < 2) return@forEachIndexed
-                    val col = FLOW_CORES[k % FLOW_CORES.size]
+                    val col = sk.flow[k % sk.flow.size]
                     val p = Path().apply {
                         val s = center(path[0]); moveTo(s.x, s.y)
                         path.drop(1).forEach { val c = center(it); lineTo(c.x, c.y) }
@@ -950,11 +947,11 @@ internal fun FlowGame(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, actio
                     drawPath(p, col, style = Stroke(cs * 0.32f, cap = StrokeCap.Round, join = StrokeJoin.Round))
                 }
                 puzzle.ends.forEachIndexed { k, (a, b) ->
-                    val col = FLOW_CORES[k % FLOW_CORES.size]
+                    val col = sk.flow[k % sk.flow.size]
                     val ok = FlowRules.connects(n, paths[k], puzzle.ends[k])
                     listOf(a, b).forEach { i ->
                         drawCircle(col, cs * 0.34f, center(i))
-                        if (ok) drawCircle(Color.White.copy(alpha = 0.55f), cs * 0.1f, center(i))
+                        if (ok) drawCircle(sk.flowDone, cs * 0.1f, center(i))
                     }
                 }
             }

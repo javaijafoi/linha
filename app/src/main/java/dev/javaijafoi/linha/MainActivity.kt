@@ -168,8 +168,7 @@ class MainActivity : ComponentActivity() {
             var weekendPeek by remember { mutableStateOf(false) }
             // Temas claros (Papel, Grade): ícones escuros na barra de status na home/gaveta.
             val lightBars = dev.javaijafoi.linha.ui.paletteFor(settings).isLight &&
-                (screen == Screen.DRAWER || (screen == Screen.HOME &&
-                    !((dev.javaijafoi.linha.data.Weekend.isActive(nowMs, settings) && !weekendPaused) || weekendPeek)))
+                (screen == Screen.HOME || screen == Screen.DRAWER)
             androidx.compose.runtime.LaunchedEffect(lightBars) {
                 val t = android.graphics.Color.TRANSPARENT
                 enableEdgeToEdge(

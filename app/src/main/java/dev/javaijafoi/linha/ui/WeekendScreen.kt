@@ -126,7 +126,7 @@ fun WeekendContent(
     onOpenSettings: () -> Unit,
     onGameOpenChanged: (Boolean) -> Unit
 ) {
-    val pal = paletteFor(settings).forDarkUi()
+    val pal = paletteFor(settings)
     val context = LocalContext.current
     val sound = remember { WeekendSound(context.applicationContext) }
     DisposableEffect(Unit) { onDispose { sound.release() } }
@@ -270,9 +270,14 @@ private fun WeekendHome(
                         color = pal.ink,
                         // Mesma fonte e peso do relógio grande da home.
                         fontFamily = pal.primaryFont,
-                        fontWeight = FontWeight.Light,
+                        fontWeight = when (pal.tema) {
+                            dev.javaijafoi.linha.data.Tema.GRADE -> FontWeight.Black
+                            dev.javaijafoi.linha.data.Tema.RECREIO -> FontWeight.Bold
+                            dev.javaijafoi.linha.data.Tema.CABINE, dev.javaijafoi.linha.data.Tema.PAPEL -> FontWeight.Normal
+                            else -> FontWeight.Light
+                        },
                         fontSize = 92.sp,
-                        letterSpacing = (-2).sp
+                        letterSpacing = if (pal.tema == dev.javaijafoi.linha.data.Tema.GRADE) (-6).sp else (-2).sp
                     )
                     Box(
                         modifier = Modifier
@@ -339,16 +344,16 @@ private fun GameCard(game: FdsGame, pal: Pal, stats: String?, modifier: Modifier
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(gameSkin(pal).corner))
             .background(pal.cardBg)
-            .border(1.dp, pal.line.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+            .border(1.dp, pal.line.copy(alpha = if (pal.tema == dev.javaijafoi.linha.data.Tema.CABINE) 1f else 0.6f), RoundedCornerShape(gameSkin(pal).corner))
             .clickable { onClick() }
             .padding(horizontal = 14.dp, vertical = 14.dp)
     ) {
         Canvas(Modifier.size(26.dp)) { drawGameIcon(game, pal.accent) }
         Spacer(Modifier.width(12.dp))
         Column {
-            Text(game.title, color = pal.ink, fontFamily = pal.primaryFont, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Text(pal.t(game.title), color = pal.ink, fontFamily = pal.primaryFont, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             Text(stats ?: game.sub, color = if (stats != null) pal.accent.copy(alpha = 0.85f) else pal.muted, fontFamily = pal.primaryFont, fontSize = 12.sp, maxLines = 1)
         }
     }
@@ -425,7 +430,7 @@ private fun GameFrame(
                 modifier = Modifier.size(40.dp).clip(CircleShape).clickable { onBack() }
             ) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Voltar ao relógio", tint = pal.muted) }
             Spacer(Modifier.width(6.dp))
-            Text(game.title, color = pal.ink, fontFamily = pal.primaryFont, fontSize = 20.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+            Text(pal.t(game.title), color = pal.ink, fontFamily = pal.primaryFont, fontSize = 20.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.size(38.dp).clip(CircleShape).clickable { onToggleSound() }
@@ -456,18 +461,18 @@ private fun GameFrame(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(gameSkin(pal).corner))
         ) { content(action) }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 6.dp)) {
             Text(action.hint, color = pal.dim, fontFamily = pal.primaryFont, fontSize = 12.5.sp, modifier = Modifier.weight(1f).padding(start = 4.dp))
             if (action.label.isNotEmpty()) {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(9.dp))
-                        .border(1.dp, Color(0xFF33333A), RoundedCornerShape(9.dp))
+                        .clip(RoundedCornerShape(gameSkin(pal).smallCorner))
+                        .border(1.dp, gameSkin(pal).button, RoundedCornerShape(gameSkin(pal).smallCorner))
                         .clickable { action.onClick() }
                         .padding(horizontal = 14.dp, vertical = 9.dp)
-                ) { Text(action.label, color = pal.ink, fontFamily = pal.primaryFont, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
+                ) { Text(pal.t(action.label), color = pal.ink, fontFamily = pal.primaryFont, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
             }
         }
     }
@@ -536,21 +541,52 @@ private class BubbleGrid(w: Float, h: Float, val cols: Int, val rows: Int) {
     }
 }
 
-private fun DrawScope.drawBubble(center: Offset, r: Float) {
-    drawCircle(
-        Brush.radialGradient(
-            listOf(Color(0xFF3A3A3F), Color(0xFF17171A)),
-            center = center + Offset(-r * 0.3f, -r * 0.35f),
-            radius = r * 1.3f
-        ),
-        r, center
-    )
-    drawCircle(Color(0xFF5A5A60), r, center, style = Stroke(1.5.dp.toPx()))
-    drawCircle(Color.White.copy(alpha = 0.18f), r * 0.16f, center + Offset(-r * 0.38f, -r * 0.4f))
+private fun DrawScope.drawBubble(center: Offset, r: Float, sk: GameSkin, idx: Int) {
+    when (sk.bubble) {
+        BubbleLook.VIDRO -> {
+            drawCircle(
+                Brush.radialGradient(
+                    listOf(sk.bubbleColors[0], sk.bubbleColors.getOrElse(1) { sk.bubbleColors[0] }),
+                    center = center + Offset(-r * 0.3f, -r * 0.35f),
+                    radius = r * 1.3f
+                ),
+                r, center
+            )
+            drawCircle(sk.bubbleRim, r, center, style = Stroke(1.5.dp.toPx()))
+            drawCircle(Color.White.copy(alpha = 0.18f), r * 0.16f, center + Offset(-r * 0.38f, -r * 0.4f))
+        }
+        // Papel: círculo impresso, tinta por cima e uma sombra deslocada como gravura.
+        BubbleLook.PAPEL -> {
+            drawCircle(sk.bubbleRim.copy(alpha = 0.16f), r, center + Offset(r * 0.1f, r * 0.12f))
+            drawCircle(sk.bubbleColors[0], r, center)
+            drawCircle(sk.bubbleRim, r, center, style = Stroke(1.3.dp.toPx()))
+            drawArc(
+                sk.bubbleRim.copy(alpha = 0.55f), 200f, 70f, false,
+                topLeft = center - Offset(r * 0.62f, r * 0.62f), size = Size(r * 1.24f, r * 1.24f),
+                style = Stroke(1.2.dp.toPx(), cap = StrokeCap.Round)
+            )
+        }
+        // Cabine: anel de instrumento com mira no centro.
+        BubbleLook.ANEL -> {
+            drawCircle(sk.bubbleColors[0], r, center)
+            drawCircle(sk.bubbleRim, r, center, style = Stroke(1.5.dp.toPx()))
+            val t = r * 0.18f
+            drawLine(sk.bubbleRim, center - Offset(t, 0f), center + Offset(t, 0f), 1.dp.toPx())
+            drawLine(sk.bubbleRim, center - Offset(0f, t), center + Offset(0f, t), 1.dp.toPx())
+        }
+        // Recreio: bala colorida com brilho.
+        BubbleLook.BALA -> {
+            drawCircle(sk.bubbleColors[idx % sk.bubbleColors.size], r, center)
+            drawCircle(Color.White.copy(alpha = 0.55f), r * 0.2f, center + Offset(-r * 0.36f, -r * 0.38f))
+        }
+        // Grade: disco chapado.
+        BubbleLook.DISCO -> drawCircle(sk.bubbleColors[0], r * 0.92f, center)
+    }
 }
 
 @Composable
 private fun FreeBubbles(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, action: GameAction, cols: Int, rows: Int) {
+    val sk = remember(pal) { gameSkin(pal) }
     val n = cols * rows
     val popped = remember { mutableStateListOf<Long>().apply { repeat(n) { add(0L) } } }
     var frame by remember { mutableLongStateOf(0L) }
@@ -610,13 +646,13 @@ private fun FreeBubbles(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, act
                 val center = grid.center(i)
                 val t = popped[i]
                 if (t == 0L) {
-                    drawBubble(center, grid.r)
+                    drawBubble(center, grid.r, sk, i)
                 } else {
                     val k = ((nowT - t) / 160f).coerceIn(0f, 1f)
                     val rad = grid.r * (1f - 0.14f * k)
                     if (k < 1f) drawCircle(pal.accent.copy(alpha = 0.25f * (1 - k)), grid.r * (1 + 0.3f * k), center)
                     drawCircle(
-                        Color(0xFF38383C), rad, center,
+                        sk.bubblePopped, rad, center,
                         style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
                     )
                 }
@@ -632,9 +668,9 @@ private fun BoxScope.ResultCard(pal: Pal, title: String, line: String, call: Str
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .align(Alignment.Center)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xEE141417))
-            .border(1.dp, pal.line, RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(gameSkin(pal).corner))
+            .background(gameSkin(pal).overlay)
+            .border(1.dp, pal.line, RoundedCornerShape(gameSkin(pal).corner))
             .clickable { onTap() }
             .padding(horizontal = 24.dp, vertical = 18.dp)
     ) {
@@ -652,6 +688,7 @@ private fun BoxScope.ResultCard(pal: Pal, title: String, line: String, call: Str
  */
 @Composable
 private fun LightBubbles(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, action: GameAction, cols: Int, rows: Int) {
+    val sk = remember(pal) { gameSkin(pal) }
     val context = LocalContext.current
     val n = cols * rows
     val hitAt = remember { mutableStateListOf<Long>().apply { repeat(n) { add(0L) } } }
@@ -767,17 +804,17 @@ private fun LightBubbles(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, ac
                         val k = ((nowT - h) / 200f).coerceIn(0f, 1f)
                         if (k < 1f) drawCircle(pal.accent.copy(alpha = 0.45f * (1 - k)), grid.r * (1 + 0.35f * k), c)
                         drawCircle(
-                            Color(0xFF38383C), grid.r * 0.86f, c,
+                            sk.bubblePopped, grid.r * 0.86f, c,
                             style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
                         )
                     }
                     m != 0L -> {
-                        drawBubble(c, grid.r)
-                        drawCircle(Color.Black.copy(alpha = 0.45f), grid.r, c)
+                        drawBubble(c, grid.r, sk, i)
+                        drawCircle(sk.board.copy(alpha = 0.6f), grid.r, c)
                         val k = ((nowT - m) / 420f).coerceIn(0f, 1f)
-                        if (k < 1f) drawCircle(Color(0xFFE0806F).copy(alpha = 0.5f * (1 - k)), grid.r * (1 + 0.2f * k), c, style = Stroke(3.dp.toPx()))
+                        if (k < 1f) drawCircle(sk.bad.copy(alpha = 0.5f * (1 - k)), grid.r * (1 + 0.2f * k), c, style = Stroke(3.dp.toPx()))
                     }
-                    else -> drawBubble(c, grid.r)
+                    else -> drawBubble(c, grid.r, sk, i)
                 }
             }
             if (lit >= 0) {
@@ -786,7 +823,7 @@ private fun LightBubbles(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, ac
                 drawCircle(pal.accent.copy(alpha = 0.25f + 0.6f * left), grid.r, c)
                 drawCircle(pal.accent, grid.r * 1.08f, c, style = Stroke(2.dp.toPx()))
                 drawArc(
-                    color = Color.White.copy(alpha = 0.7f),
+                    color = sk.timer,
                     startAngle = -90f,
                     sweepAngle = 360f * left,
                     useCenter = false,
@@ -816,6 +853,7 @@ private fun LightBubbles(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, ac
  */
 @Composable
 private fun MemoryBubbles(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, action: GameAction, cols: Int, rows: Int) {
+    val sk = remember(pal) { gameSkin(pal) }
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("linha_fds", Context.MODE_PRIVATE) }
     val n = cols * rows
@@ -903,7 +941,7 @@ private fun MemoryBubbles(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, a
             val nowT = System.currentTimeMillis()
             for (i in 0 until n) {
                 val c = grid.center(i)
-                drawBubble(c, grid.r)
+                drawBubble(c, grid.r, sk, i)
                 val f = flash[i]
                 if (f != 0L) {
                     val k = ((nowT - f) / 260f).coerceIn(0f, 1f)
@@ -916,7 +954,7 @@ private fun MemoryBubbles(pal: Pal, sound: WeekendSound, buzz: (Buzz) -> Unit, a
                 drawCircle(pal.accent, grid.r * 1.1f, c, style = Stroke(2.dp.toPx()))
             }
             if (phase == 2 && wrongIdx >= 0) {
-                drawCircle(Color(0xFFE0806F), grid.r * 1.12f, grid.center(wrongIdx), style = Stroke(3.dp.toPx()))
+                drawCircle(sk.bad, grid.r * 1.12f, grid.center(wrongIdx), style = Stroke(3.dp.toPx()))
             }
         }
         if (phase == 2) {

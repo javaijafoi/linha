@@ -178,8 +178,7 @@ fun HomeScreen(
     /** Um jogo do modo fim de semana está aberto: os deslizes da home não disparam. */
     blockGestures: Boolean = false
 ) {
-    // No modo fim de semana a home fica escura (jogos pensados para fundo escuro).
-    val pal = paletteFor(settings).let { if (weekend != null) it.forDarkUi() else it }
+    val pal = paletteFor(settings)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val haptic = rememberHaptic(settings.hapticsEnabled)

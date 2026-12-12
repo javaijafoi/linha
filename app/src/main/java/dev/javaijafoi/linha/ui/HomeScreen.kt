@@ -41,6 +41,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
@@ -98,6 +100,7 @@ import dev.javaijafoi.linha.data.DayTapMode
 import dev.javaijafoi.linha.data.FavMode
 import dev.javaijafoi.linha.data.HomeGestureAction
 import dev.javaijafoi.linha.data.LauncherSettings
+import dev.javaijafoi.linha.data.Tema
 import dev.javaijafoi.linha.data.NotifAction
 import dev.javaijafoi.linha.data.NotifItem
 import dev.javaijafoi.linha.data.SearchBarMode
@@ -175,7 +178,8 @@ fun HomeScreen(
     /** Um jogo do modo fim de semana está aberto: os deslizes da home não disparam. */
     blockGestures: Boolean = false
 ) {
-    val pal = paletteFor(settings)
+    // No modo fim de semana a home fica escura (jogos pensados para fundo escuro).
+    val pal = paletteFor(settings).let { if (weekend != null) it.forDarkUi() else it }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val haptic = rememberHaptic(settings.hapticsEnabled)
@@ -817,6 +821,10 @@ fun HomeScreen(
 
                     // "agora" divider
                     item(key = "now:line") {
+                        if (pal.tema != Tema.CLASSICO) {
+                            ThemedNowLine(pal, formatHHmm(data.nowMs))
+                            return@item
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
@@ -1038,7 +1046,7 @@ fun HomeScreen(
                         modifier = Modifier
                             .pressSpringGesture()
                             .clip(RoundedCornerShape(50))
-                            .background(Color(0xFF141519))
+                            .background(pal.surface)
                             .border(1.dp, pal.accent.copy(alpha = 0.55f), RoundedCornerShape(50))
                             .clickable { backToNow() }
                             .padding(horizontal = 12.dp, vertical = 7.dp)
@@ -1305,6 +1313,9 @@ private fun HomeHeader(
         }
     }
     val clockWeight = when {
+        pal.tema == Tema.GRADE -> FontWeight.Black
+        pal.tema == Tema.RECREIO -> FontWeight.Bold
+        pal.tema == Tema.CABINE -> FontWeight.Medium
         settings.clockSize == ClockSize.G -> FontWeight.Light
         pal.useLightSerifHeading -> FontWeight.Normal
         else -> FontWeight.Medium
@@ -1324,9 +1335,9 @@ private fun HomeHeader(
                     text = timeStr,
                     color = pal.ink,
                     fontFamily = pal.primaryFont,
-                    fontSize = settings.clockSize.sp.sp,
+                    fontSize = (if (pal.tema == Tema.GRADE && settings.clockSize == ClockSize.G) 118 else settings.clockSize.sp).sp,
                     fontWeight = clockWeight,
-                    letterSpacing = if (settings.clockSize == ClockSize.G) (-2).sp else (-0.5).sp,
+                    letterSpacing = if (pal.tema == Tema.GRADE) (-6).sp else if (settings.clockSize == ClockSize.G) (-2).sp else (-0.5).sp,
                     modifier = Modifier.clickable { onOpenClock() }
                 )
                 Spacer(Modifier.height(4.dp))
@@ -1459,7 +1470,7 @@ private fun WeekendSwitch(
                     .offset(x = 10.dp * knob)
                     .size(10.dp)
                     .clip(CircleShape)
-                    .background(if (on) Color.Black else pal.muted)
+                    .background(if (on) pal.onAccent else pal.muted)
             )
         }
     }
@@ -1619,6 +1630,55 @@ private fun TimelineEntryRow(
     val rowAlpha = if (dimPast) 0.58f else 1f
     val titleColor = if (entry.kind == Kind.WEATHER) pal.rain else pal.ink
 
+    if (pal.kindCards) {
+        // Recreio: cartão cheio, uma cor por tipo, texto sempre escuro por cima.
+        val fill = when (entry.kind) {
+            Kind.EVENT -> pal.cardEvent
+            Kind.NOTIF -> pal.cardNotif
+            Kind.WEATHER -> pal.cardWeather
+            Kind.ALARM -> pal.cardAlarm
+        }
+        val cardPal = pal.copy(ink = pal.onCard, muted = pal.onCard.copy(alpha = 0.78f), rain = pal.onCard, chip = pal.onCard.copy(alpha = 0.14f))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp)
+                .alpha(if (dimPast) 0.78f else 1f)
+                .clip(RoundedCornerShape(pal.corner))
+                .background(fill)
+                .clickable { onClick() }
+                .padding(horizontal = 14.dp, vertical = (padDp + 5).dp)
+        ) {
+            Text(
+                text = entry.timeLabel,
+                color = pal.onCard,
+                fontFamily = pal.timeFont,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.widthIn(min = 54.dp)
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                EntryTitleRow(entry, pal.onCard, cardPal)
+                if (entry.subtitle.isNotBlank()) {
+                    Text(
+                        text = entry.subtitle,
+                        color = cardPal.muted,
+                        fontFamily = pal.primaryFont,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+        return
+    }
+    val timeW = if (pal.timeBold) FontWeight.Bold else FontWeight.Normal
+    val timeLabel = pal.t(entry.timeLabel)
+
     when (style) {
         TlStyle.LINHA -> {
             Row(
@@ -1657,10 +1717,11 @@ private fun TimelineEntryRow(
                 Spacer(Modifier.width(6.dp))
                 Column(modifier = Modifier.weight(1f).padding(vertical = padDp.dp)) {
                     Text(
-                        text = entry.timeLabel,
+                        text = timeLabel,
                         color = if (entry.isNow) pal.accent else pal.muted,
                         fontFamily = pal.timeFont,
-                        fontSize = 11.sp
+                        fontSize = pal.timeSp.sp,
+                        fontWeight = timeW
                     )
                     Spacer(Modifier.height(2.dp))
                     EntryTitleRow(entry, titleColor, pal)
@@ -1687,11 +1748,12 @@ private fun TimelineEntryRow(
                     .padding(vertical = padDp.dp)
             ) {
                 Text(
-                    text = entry.timeLabel,
-                    color = if (entry.isNow) pal.accent else pal.muted,
+                    text = timeLabel,
+                    color = if (entry.isNow) pal.accent else if (pal.tema == Tema.GRADE && !dimPast) pal.ink else pal.muted,
                     fontFamily = pal.timeFont,
-                    fontSize = 11.5.sp,
-                    modifier = Modifier.width(50.dp).padding(top = 2.dp)
+                    fontSize = (pal.timeSp + 0.5f).sp,
+                    fontWeight = timeW,
+                    modifier = Modifier.width(if (pal.timeSp > 14f) 74.dp else if (pal.timeSp > 11f) 58.dp else 50.dp).padding(top = 2.dp)
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     EntryTitleRow(entry, titleColor, pal)
@@ -1716,17 +1778,18 @@ private fun TimelineEntryRow(
                     .fillMaxWidth()
                     .padding(vertical = 3.dp)
                     .alpha(rowAlpha)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(pal.corner))
                     .background(pal.cardBg)
-                    .border(1.dp, borderCol, RoundedCornerShape(12.dp))
+                    .border(1.dp, if (pal.tema == Tema.CABINE && !entry.isNow) pal.line else borderCol, RoundedCornerShape(pal.corner))
                     .clickable { onClick() }
                     .padding(horizontal = 12.dp, vertical = (padDp + 2).dp)
             ) {
                 Text(
-                    text = entry.timeLabel,
+                    text = timeLabel,
                     color = if (entry.isNow) pal.accent else pal.muted,
                     fontFamily = pal.timeFont,
-                    fontSize = 11.sp
+                    fontSize = pal.timeSp.sp,
+                    fontWeight = timeW
                 )
                 Spacer(Modifier.height(2.dp))
                 EntryTitleRow(entry, titleColor, pal)
@@ -1745,6 +1808,47 @@ private fun TimelineEntryRow(
     }
 }
 
+/** Linha do "agora" no jeito de cada tema. */
+@Composable
+private fun ThemedNowLine(pal: Pal, time: String) {
+    when (pal.tema) {
+        Tema.GRADE -> Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 10.dp)
+                .layout { m, c ->
+                    // sangra até as bordas da tela (a lista tem 20 dp de margem)
+                    val extra = 20.dp.roundToPx()
+                    val p = m.measure(c.copy(minWidth = c.maxWidth + extra * 2, maxWidth = c.maxWidth + extra * 2))
+                    layout(c.maxWidth, p.height) { p.place(-extra, 0) }
+                }
+                .background(pal.accent)
+                .padding(horizontal = 20.dp, vertical = 10.dp)
+        ) {
+            Text("Agora", color = pal.onAccent, fontFamily = pal.primaryFont, fontSize = 17.sp, fontWeight = FontWeight.Black, modifier = Modifier.width(74.dp))
+            Text(time, color = pal.onAccent, fontFamily = pal.primaryFont, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+        }
+        Tema.RECREIO -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+            Box(
+                Modifier.clip(RoundedCornerShape(50)).background(pal.accent).padding(horizontal = 12.dp, vertical = 4.dp)
+            ) { Text("agora", color = pal.onAccent, fontFamily = pal.primaryFont, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.weight(1f).height(3.dp).clip(RoundedCornerShape(50)).background(pal.accent.copy(alpha = 0.7f)))
+        }
+        Tema.CABINE -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+            Text("▶ AGORA $time", color = pal.accent, fontFamily = pal.timeFont, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.weight(1f).height(2.dp).background(pal.accent))
+        }
+        else -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+            Text("AGORA", color = pal.accent, fontFamily = pal.primaryFont, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.8.sp)
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.weight(1f).height(2.dp).background(pal.accent))
+        }
+    }
+}
+
 @Composable
 private fun EntryTitleRow(entry: Entry, titleColor: Color, pal: Pal) {
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1752,7 +1856,8 @@ private fun EntryTitleRow(entry: Entry, titleColor: Color, pal: Pal) {
             text = entry.title,
             color = titleColor,
             fontFamily = pal.primaryFont,
-            fontSize = 14.sp,
+            fontSize = pal.titleSp.sp,
+            lineHeight = (pal.titleSp * 1.3f).sp,
             fontWeight = FontWeight.Normal,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -1763,7 +1868,7 @@ private fun EntryTitleRow(entry: Entry, titleColor: Color, pal: Pal) {
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
-                    .background(Color(0xFF252525))
+                    .background(pal.chip)
                     .padding(horizontal = 5.dp, vertical = 1.dp)
             ) {
                 Text("${entry.count}", color = pal.ink, fontSize = 10.sp)
@@ -1791,7 +1896,7 @@ private fun EntryTitleRow(entry: Entry, titleColor: Color, pal: Pal) {
                     }
                     .padding(horizontal = 9.dp, vertical = 3.dp)
             ) {
-                Text("Entrar", color = Color.Black, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                Text("Entrar", color = pal.onAccent, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }

@@ -87,6 +87,7 @@ import dev.javaijafoi.linha.data.DrawerFormat
 import dev.javaijafoi.linha.data.DrawerGestureAction
 import dev.javaijafoi.linha.data.DrawerTab
 import dev.javaijafoi.linha.data.LauncherSettings
+import dev.javaijafoi.linha.data.Tema
 import dev.javaijafoi.linha.data.normalizeSearchText
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -429,10 +430,10 @@ fun DrawerScreen(
                                 .padding(vertical = 6.dp)
                         ) {
                             Text(
-                                text = tab.label,
-                                color = if (active) pal.ink else pal.muted,
+                                text = pal.t(tab.label),
+                                color = if (active) (if (pal.tema == Tema.GRADE) pal.accent else pal.ink) else pal.muted,
                                 fontFamily = pal.primaryFont,
-                                fontSize = 13.sp,
+                                fontSize = if (pal.tema == Tema.PAPEL || pal.tema == Tema.GRADE) 14.5.sp else 13.sp,
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
                             )
                         }
@@ -495,7 +496,7 @@ fun DrawerScreen(
                                             .clickable { onOpenWizardFavorites() }
                                             .padding(horizontal = 14.dp, vertical = 9.dp)
                                     ) {
-                                        Text("Escolher favoritos", color = Color.Black, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                        Text("Escolher favoritos", color = pal.onAccent, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                     }
                                 }
                             }
@@ -617,7 +618,7 @@ fun DrawerScreen(
         val inDock = "a:${target.packageName}" in settings.dockItems
         AlertDialog(
             onDismissRequest = { actionTarget = null },
-            containerColor = Color(0xFF1A1B1E),
+            containerColor = pal.sheet,
             titleContentColor = pal.ink,
             textContentColor = pal.muted,
             title = {
@@ -734,7 +735,7 @@ private fun ContactResultRow(
             modifier = Modifier
                 .pressSpringGesture()
                 .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF141519))
+                .background(pal.surface)
                 .border(1.dp, pal.line, RoundedCornerShape(8.dp))
                 .clickable {
                     haptic(HapticKind.CONFIRM)
@@ -752,7 +753,7 @@ private fun ContactResultRow(
             modifier = Modifier
                 .pressSpringGesture()
                 .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF141519))
+                .background(pal.surface)
                 .border(1.dp, pal.accent.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
                 .clickable {
                     haptic(HapticKind.CONFIRM)
@@ -897,7 +898,7 @@ private fun AppCollection(
                         .offset { IntOffset(-with(density) { 46.dp.roundToPx() }, yOffsetPx) }
                         .size(46.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF141519))
+                        .background(pal.surface)
                         .border(1.dp, pal.accent, CircleShape)
                 ) {
                     Text(
@@ -1024,12 +1025,26 @@ private fun AppRowItem(
             Spacer(Modifier.width(12.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
+            val lista = format == DrawerFormat.LISTA
             Text(
-                text = app.label,
+                text = pal.t(app.label),
                 color = pal.ink,
                 fontFamily = pal.primaryFont,
-                fontSize = if (format == DrawerFormat.LISTA) 18.sp else 16.sp,
-                fontWeight = if (format == DrawerFormat.LISTA) FontWeight.Light else FontWeight.Normal,
+                fontSize = when {
+                    pal.tema == Tema.GRADE && lista -> 28.sp
+                    pal.tema == Tema.PAPEL && lista -> 20.sp
+                    pal.tema == Tema.CABINE -> 15.sp
+                    lista -> 18.sp
+                    else -> 16.sp
+                },
+                fontWeight = when {
+                    pal.tema == Tema.GRADE -> FontWeight.Bold
+                    pal.tema == Tema.CABINE || pal.tema == Tema.RECREIO -> FontWeight.Medium
+                    pal.tema == Tema.PAPEL -> FontWeight.Normal
+                    lista -> FontWeight.Light
+                    else -> FontWeight.Normal
+                },
+                letterSpacing = if (pal.tema == Tema.GRADE && lista) (-0.8).sp else androidx.compose.ui.unit.TextUnit.Unspecified,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1061,13 +1076,15 @@ private fun AppGridItem(
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(vertical = 6.dp, horizontal = 2.dp)
     ) {
-        AppAvatar(app, 44, CircleShape, pal)
+        val recreio = pal.tema == Tema.RECREIO
+        AppAvatar(app, if (recreio) 54 else 44, if (recreio) RoundedCornerShape(18.dp) else CircleShape, pal)
         Spacer(Modifier.height(6.dp))
         Text(
-            text = app.label,
-            color = pal.muted,
+            text = pal.t(app.label),
+            color = if (recreio) pal.ink else pal.muted,
             fontFamily = pal.primaryFont,
-            fontSize = 11.sp,
+            fontSize = if (recreio) 12.5.sp else 11.sp,
+            fontWeight = if (recreio) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center

@@ -143,7 +143,7 @@ fun AppIcon(
             } else {
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = modifier.size(size).clip(CircleShape).background(Color(0xFF1C1C1C))
+                    modifier = modifier.size(size).clip(CircleShape).background(pal.surface)
                 ) {
                     LetterText(app, pal, size * 0.7f, pal.muted)
                 }
@@ -175,7 +175,7 @@ private fun TintedBox(
 ) {
     val tint = if (s.iconColor == IconColor.DESTAQUE) pal.accent else pal.ink
     val withBg = s.iconBg == IconBg.CIRCULO
-    val bgColor = if (s.iconColor == IconColor.DESTAQUE) pal.accent.copy(alpha = 0.16f) else Color(0xFF1D1D1F)
+    val bgColor = if (s.iconColor == IconColor.DESTAQUE) pal.accent.copy(alpha = 0.16f) else pal.surface
     // Desenhos da galeria têm margem própria; a camada mono já vem recortada justa.
     val ratio = when {
         withBg && glyph -> 0.56f

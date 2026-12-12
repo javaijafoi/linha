@@ -126,7 +126,7 @@ fun WeekendContent(
     onOpenSettings: () -> Unit,
     onGameOpenChanged: (Boolean) -> Unit
 ) {
-    val pal = paletteFor(settings)
+    val pal = paletteFor(settings).forDarkUi()
     val context = LocalContext.current
     val sound = remember { WeekendSound(context.applicationContext) }
     DisposableEffect(Unit) { onDispose { sound.release() } }

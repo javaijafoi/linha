@@ -82,7 +82,7 @@ fun WizardScreen(
     onRemoveIcsFeed: (Long) -> Unit,
     onFinish: () -> Unit
 ) {
-    val pal = paletteFor(settings)
+    val pal = paletteFor(settings).forDarkUi()
     val restrictedHint = remember { restrictedSettingsHint() }
     var step by remember { mutableIntStateOf(initialStep.coerceIn(0, WIZARD_LAST_STEP)) }
     var favQuery by remember { mutableStateOf("") }

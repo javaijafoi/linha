@@ -166,6 +166,17 @@ class MainActivity : ComponentActivity() {
             // sem ligar o agendamento. Os dois somem quando a tela apaga.
             var weekendPaused by remember { mutableStateOf(false) }
             var weekendPeek by remember { mutableStateOf(false) }
+            // Temas claros (Papel, Grade): ícones escuros na barra de status na home/gaveta.
+            val lightBars = dev.javaijafoi.linha.ui.paletteFor(settings).isLight &&
+                (screen == Screen.DRAWER || (screen == Screen.HOME &&
+                    !((dev.javaijafoi.linha.data.Weekend.isActive(nowMs, settings) && !weekendPaused) || weekendPeek)))
+            androidx.compose.runtime.LaunchedEffect(lightBars) {
+                val t = android.graphics.Color.TRANSPARENT
+                enableEdgeToEdge(
+                    statusBarStyle = if (lightBars) SystemBarStyle.light(t, t) else SystemBarStyle.dark(t),
+                    navigationBarStyle = if (lightBars) SystemBarStyle.light(t, t) else SystemBarStyle.dark(t)
+                )
+            }
             val updateState by dev.javaijafoi.linha.data.UpdateManager.state.collectAsState()
             LaunchedEffect(resumeTick) { dev.javaijafoi.linha.data.UpdateManager.check() }
             // Botão Início volta sempre para a home (menos durante o assistente).

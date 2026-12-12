@@ -19,6 +19,23 @@ enum class Accent(val key: String, val label: String, val hex: Long) {
     }
 }
 
+/**
+ * Temas completos: cada um foi pensado como se feito por uma pessoa diferente
+ * (cor, fonte, forma e jeito de arrumar a tela). CLASSICO = o Linha de sempre,
+ * que respeita Destaque/Fundo/Fonte escolhidos à mão.
+ */
+enum class Tema(val key: String, val label: String, val autor: String) {
+    CLASSICO("classico", "Linha", "O de sempre, com as suas cores"),
+    PAPEL("papel", "Papel", "Marta, diagramadora de jornal"),
+    CABINE("cabine", "Cabine", "Kenji, painel de avião"),
+    RECREIO("recreio", "Recreio", "Bia, ilustradora infantil"),
+    GRADE("grade", "Grade", "Ingrid, cartaz suíço");
+
+    companion object {
+        fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: CLASSICO
+    }
+}
+
 enum class Bg(val key: String, val label: String) {
     PRETO("preto", "Preto puro"),
     GRAFITE("grafite", "Grafite"),
@@ -269,6 +286,7 @@ data class IcsFeed(
 )
 
 data class LauncherSettings(
+    val tema: Tema = Tema.CLASSICO,
     val accent: Accent = Accent.LARANJA,
     val bg: Bg = Bg.PRETO,
     val font: FontChoice = FontChoice.INTER,
@@ -371,6 +389,7 @@ class SettingsStore(context: Context) {
         val feeds = decodeIcsFeeds(prefs.getString("ics_feeds_json", null))
 
         return LauncherSettings(
+            tema = Tema.fromKey(prefs.getString("tema", null)),
             accent = Accent.fromKey(prefs.getString("accent", null)),
             bg = Bg.fromKey(prefs.getString("bg", null)),
             font = FontChoice.fromKey(prefs.getString("font", null)),
@@ -456,6 +475,7 @@ class SettingsStore(context: Context) {
         val d = LauncherSettings()
         update { cur ->
             cur.copy(
+                tema = d.tema,
                 accent = d.accent,
                 bg = d.bg,
                 font = d.font,
@@ -479,6 +499,7 @@ class SettingsStore(context: Context) {
 
     private fun save(s: LauncherSettings) {
         prefs.edit()
+            .putString("tema", s.tema.key)
             .putString("accent", s.accent.key)
             .putString("bg", s.bg.key)
             .putString("font", s.font.key)
@@ -592,4 +613,16 @@ class SettingsStore(context: Context) {
         }
         return arr.toString()
     }
+}
+
+/**
+ * Escolher um tema também arruma a home e a gaveta do jeito de quem o desenhou.
+ * Depois a pessoa pode mexer em cada opção à vontade.
+ */
+fun LauncherSettings.withTema(t: Tema): LauncherSettings = when (t) {
+    Tema.CLASSICO -> copy(tema = t)
+    Tema.PAPEL -> copy(tema = t, tlStyle = TlStyle.LIMPO, density = Density.NORMAL, drawerFormat = DrawerFormat.LISTA, clockSize = ClockSize.G, clockPos = ClockPos.ESQUERDA)
+    Tema.CABINE -> copy(tema = t, tlStyle = TlStyle.CARTOES, density = Density.COMPACTA, drawerFormat = DrawerFormat.LISTA, clockSize = ClockSize.M, clockPos = ClockPos.ESQUERDA)
+    Tema.RECREIO -> copy(tema = t, tlStyle = TlStyle.CARTOES, density = Density.FOLGADA, drawerFormat = DrawerFormat.GRADE, clockSize = ClockSize.G, clockPos = ClockPos.ESQUERDA)
+    Tema.GRADE -> copy(tema = t, tlStyle = TlStyle.LIMPO, density = Density.FOLGADA, drawerFormat = DrawerFormat.LISTA, clockSize = ClockSize.G, clockPos = ClockPos.ESQUERDA)
 }

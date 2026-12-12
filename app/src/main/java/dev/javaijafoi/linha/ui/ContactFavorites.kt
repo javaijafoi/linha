@@ -150,7 +150,7 @@ fun FavoriteContactsBlock(
                         modifier = Modifier
                             .pressSpringGesture()
                             .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
-                            .background(Color.White.copy(alpha = 0.06f))
+                            .background(pal.ink.copy(alpha = 0.06f))
                             .combinedClickable(
                                 onClick = { haptic(HapticKind.TICK); onOpen(c) },
                                 onLongClick = { haptic(HapticKind.LONG_PRESS); onLongPress(c) }
@@ -181,7 +181,7 @@ fun ContactActionsDialog(
     val phones = contact.phones.ifEmpty { listOf(contact.phone) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF1A1B1E),
+        containerColor = pal.sheet,
         titleContentColor = pal.ink,
         textContentColor = pal.muted,
         icon = { ContactAvatar(contact, pal, 56.dp) },

@@ -137,7 +137,7 @@ fun AgendaDayStrip(
                         .weight(1f)
                         .pressSpringGesture()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(if (isActive) Color.White.copy(alpha = 0.09f) else Color.Transparent)
+                        .background(if (isActive) pal.ink.copy(alpha = 0.09f) else Color.Transparent)
                         .clickable {
                             haptic(HapticKind.TICK)
                             onSelectDay(key, ms)
@@ -243,7 +243,7 @@ fun ExpandableMonthCalendar(
                 .fillMaxWidth()
                 .padding(top = 8.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF111215))
+                .background(pal.surface)
                 .border(1.dp, pal.line, RoundedCornerShape(16.dp))
                 .pointerInput(viewYear, viewMonth) {
                     var dx = 0f
@@ -422,7 +422,7 @@ fun ExpandableMonthCalendar(
                                     ) {
                                         Text(
                                             text = dayNum.toString(),
-                                            color = if (isSelected) Color.Black else pal.ink,
+                                            color = if (isSelected) pal.onAccent else pal.ink,
                                             fontFamily = pal.primaryFont,
                                             fontSize = 11.5.sp,
                                             fontWeight = if (isSelected || isToday) FontWeight.SemiBold else FontWeight.Normal,
@@ -434,7 +434,7 @@ fun ExpandableMonthCalendar(
                                                 .clip(CircleShape)
                                                 .background(
                                                     when {
-                                                        hasEv && isSelected -> Color.Black
+                                                        hasEv && isSelected -> pal.onAccent
                                                         hasEv -> pal.accent
                                                         else -> Color.Transparent
                                                     }

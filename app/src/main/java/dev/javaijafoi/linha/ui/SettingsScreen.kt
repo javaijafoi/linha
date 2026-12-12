@@ -64,6 +64,9 @@ import dev.javaijafoi.linha.data.FavMode
 import dev.javaijafoi.linha.data.FontChoice
 import dev.javaijafoi.linha.data.HomeGestureAction
 import dev.javaijafoi.linha.data.LauncherSettings
+import dev.javaijafoi.linha.data.withTema
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import dev.javaijafoi.linha.data.SearchBarMode
 import dev.javaijafoi.linha.data.TimeFont
 import dev.javaijafoi.linha.data.TlStyle
@@ -105,7 +108,7 @@ fun SettingsScreen(
     isDefaultHome: Boolean = false,
     updateState: dev.javaijafoi.linha.data.UpdateState = dev.javaijafoi.linha.data.UpdateState.Idle
 ) {
-    val pal = paletteFor(settings)
+    val pal = paletteFor(settings).forDarkUi()
     val bgUi = Color(0xFF121214)
     val cardUi = Color(0xFF1B1B1F)
     val lineUi = Color(0xFF2E2E34)
@@ -154,7 +157,7 @@ fun SettingsScreen(
         }
 
         // Live preview card
-        LivePreviewCard(settings = settings, pal = pal, modifier = Modifier.padding(horizontal = 16.dp))
+        LivePreviewCard(settings = settings, pal = paletteFor(settings), modifier = Modifier.padding(horizontal = 16.dp))
 
         Spacer(Modifier.height(10.dp))
 
@@ -169,6 +172,8 @@ fun SettingsScreen(
             if (!advanced) {
             item {
                 SettingGroup("Aparência", cardUi, lineUi, pal, number = 1) {
+                    TemaPicker(settings, pal) { t -> actions.onUpdate { it.withTema(t) } }
+                    if (settings.tema == dev.javaijafoi.linha.data.Tema.CLASSICO) {
                     OptionRow("Cor de destaque", Accent.entries, settings.accent, pal, dotHex = { Color(it.hex) }, label = { it.label }) { v ->
                         actions.onUpdate { it.copy(accent = v) }
                     }
@@ -177,6 +182,9 @@ fun SettingsScreen(
                     }
                     OptionRow("Fonte", FontChoice.entries, settings.font, pal, label = { it.label }) { v ->
                         actions.onUpdate { it.copy(font = v) }
+                    }
+                    } else {
+                        Text("Cor, fundo e fonte vêm do tema. Para escolher à mão, use o tema Linha.", color = pal.dim, fontSize = 11.5.sp)
                     }
                     OptionRow("Ícones dos apps", IconStyle.entries, settings.iconStyle, pal, label = { it.label }) { v ->
                         actions.onUpdate { it.copy(iconStyle = v) }
@@ -891,6 +899,62 @@ private fun SettingGroup(
                 modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 14.dp)
             ) {
                 content()
+            }
+        }
+    }
+}
+
+/** Cartõezinhos com a cara de cada tema: fundo, relógio na fonte dele e a cor de destaque. */
+@Composable
+private fun TemaPicker(settings: LauncherSettings, pal: Pal, onPick: (dev.javaijafoi.linha.data.Tema) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Tema", color = pal.muted, fontSize = 12.5.sp)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState())
+        ) {
+            dev.javaijafoi.linha.data.Tema.entries.forEach { t ->
+                val tp = paletteFor(settings.copy(tema = t))
+                val sel = settings.tema == t
+                Column(
+                    modifier = Modifier
+                        .width(108.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(if (sel) 2.dp else 1.dp, if (sel) pal.ink else Color(0xFF33333A), RoundedCornerShape(12.dp))
+                        .clickable { onPick(t) }
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(70.dp)
+                            .background(tp.backgroundBrush)
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            "21:24",
+                            color = tp.ink,
+                            fontFamily = tp.primaryFont,
+                            fontSize = 22.sp,
+                            fontWeight = when (t) {
+                                dev.javaijafoi.linha.data.Tema.GRADE -> FontWeight.Black
+                                dev.javaijafoi.linha.data.Tema.RECREIO -> FontWeight.Bold
+                                else -> FontWeight.Medium
+                            }
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Box(
+                            Modifier
+                                .width(if (t == dev.javaijafoi.linha.data.Tema.RECREIO) 60.dp else 80.dp)
+                                .height(if (t == dev.javaijafoi.linha.data.Tema.RECREIO) 12.dp else 3.dp)
+                                .clip(RoundedCornerShape(tp.corner))
+                                .background(tp.accent)
+                        )
+                    }
+                    Column(Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
+                        Text(t.label, color = pal.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(t.autor, color = pal.dim, fontSize = 10.5.sp, lineHeight = 13.sp, maxLines = 2)
+                    }
+                }
             }
         }
     }

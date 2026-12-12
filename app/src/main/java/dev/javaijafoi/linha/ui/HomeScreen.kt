@@ -2126,7 +2126,7 @@ private fun ThemedHeader(
         Tema.CABINE -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    fmt("EEE d MMM", nowMs).uppercase(ptBrTema) + (if (showWx && weather != null) "  ·  " + weather.cityLabel.uppercase(ptBrTema) else ""),
+                    fmt("EEE d MMM", nowMs).uppercase(ptBrTema) + (if (showWx && weather != null) "  ·  " + weather.cityLabel.substringBefore(" · ").uppercase(ptBrTema) else ""),
                     color = pal.muted, fontFamily = pal.primaryFont, fontSize = 12.sp, letterSpacing = 0.6.sp, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).clickable { onToggleMonth() }
                 )
@@ -2207,7 +2207,7 @@ private fun ThemedHeader(
         else -> Column(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    fmt("EEE d.MM", nowMs).replaceFirstChar { it.uppercase() }, color = pal.ink, fontFamily = pal.primaryFont,
+                    (fmt("EEE", nowMs) + " " + java.text.SimpleDateFormat("d.MM", ptBrTema).format(java.util.Date(nowMs))).replaceFirstChar { it.uppercase() }, color = pal.ink, fontFamily = pal.primaryFont,
                     fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onToggleMonth() }
                 )
                 Spacer(Modifier.weight(1f))

@@ -105,6 +105,7 @@ private data class RawVEvent(
     val uid: String = "",
     val summary: String = "",
     val location: String = "",
+    val description: String = "",
     val dtStartValue: String = "",
     val dtStartParams: Map<String, String> = emptyMap(),
     val dtEndValue: String = "",
@@ -163,6 +164,7 @@ fun parseIcsEvents(
             "UID" -> cur.copy(uid = value.trim())
             "SUMMARY" -> cur.copy(summary = unescapeIcsText(value))
             "LOCATION" -> cur.copy(location = unescapeIcsText(value))
+            "DESCRIPTION" -> cur.copy(description = unescapeIcsText(value))
             "DTSTART" -> cur.copy(dtStartValue = value.trim(), dtStartParams = params)
             "DTEND" -> cur.copy(dtEndValue = value.trim(), dtEndParams = params)
             "DURATION" -> cur.copy(duration = value.trim())
@@ -203,7 +205,8 @@ fun parseIcsEvents(
                     allDay = allDay,
                     location = ev.location,
                     calendarName = feed.name,
-                    calendarColor = feed.color
+                    calendarColor = feed.color,
+                    meetingUrl = findMeetingUrl(ev.location, ev.description)
                 )
             }
         } else {
@@ -226,7 +229,8 @@ fun parseIcsEvents(
                     allDay = allDay,
                     location = ev.location,
                     calendarName = feed.name,
-                    calendarColor = feed.color
+                    calendarColor = feed.color,
+                    meetingUrl = findMeetingUrl(ev.location, ev.description)
                 )
             }
         }

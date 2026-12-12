@@ -123,6 +123,17 @@ fun CalendarPickerSection(
         eventsByCal.keys
     }
 
+    // Agendas sem nada nos próximos 14 dias (e não marcadas) ficam escondidas atrás de um botão.
+    var showEmpty by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val emptyCalendars = remember(sortedCalendars, eventsByCal, activeIds) {
+        sortedCalendars.filter { eventsByCal[it.id].isNullOrEmpty() && it.id !in activeIds }
+    }
+    val shownCalendars = remember(sortedCalendars, emptyCalendars, showEmpty) {
+        if (showEmpty) sortedCalendars else sortedCalendars - emptyCalendars.toSet()
+    }
+    val toggleEmptyLabel = if (showEmpty) "Esconder agendas vazias"
+    else "+ ${emptyCalendars.size} ${if (emptyCalendars.size == 1) "agenda" else "agendas"} sem eventos nas próximas 2 semanas"
+
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // Live aggregated preview card
         Column(
@@ -226,7 +237,7 @@ fun CalendarPickerSection(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(sortedCalendars, key = { it.id }) { cal ->
+                items(shownCalendars, key = { it.id }) { cal ->
                     CalendarOptionCard(
                         cal = cal,
                         calEvents = eventsByCal[cal.id].orEmpty(),
@@ -236,10 +247,15 @@ fun CalendarPickerSection(
                         onClick = { onToggleCalendar(cal) }
                     )
                 }
+                if (emptyCalendars.isNotEmpty()) {
+                    item(key = "toggle-empty") {
+                        QuickPill(label = toggleEmptyLabel, pal = pal, onClick = { showEmpty = !showEmpty })
+                    }
+                }
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                sortedCalendars.forEach { cal ->
+                shownCalendars.forEach { cal ->
                     CalendarOptionCard(
                         cal = cal,
                         calEvents = eventsByCal[cal.id].orEmpty(),
@@ -248,6 +264,9 @@ fun CalendarPickerSection(
                         nowMs = nowMs,
                         onClick = { onToggleCalendar(cal) }
                     )
+                }
+                if (emptyCalendars.isNotEmpty()) {
+                    QuickPill(label = toggleEmptyLabel, pal = pal, onClick = { showEmpty = !showEmpty })
                 }
             }
         }

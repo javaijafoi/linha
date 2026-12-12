@@ -1394,7 +1394,13 @@ private fun HomeHeader(
                 letterSpacing = (-0.5).sp,
                 modifier = Modifier.clickable { onOpenClock() }
             )
-            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // weight no Row de fora e no texto: com fonte larga (Cabine/Mono) o texto quebra
+            // em vez de empurrar o fim de semana e a engrenagem para fora da tela.
+            Row(
+                modifier = Modifier.weight(1f, fill = false).padding(start = 8.dp),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
                     text = rightText,
                     color = pal.muted,
@@ -1403,6 +1409,7 @@ private fun HomeHeader(
                     lineHeight = 17.sp,
                     textAlign = TextAlign.End,
                     modifier = Modifier
+                        .weight(1f, fill = false)
                         .clip(RoundedCornerShape(8.dp))
                         .clickable { onToggleMonth() }
                         .padding(horizontal = 4.dp, vertical = 2.dp)
@@ -1817,14 +1824,9 @@ private fun ThemedNowLine(pal: Pal, time: String) {
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 10.dp)
-                .layout { m, c ->
-                    // sangra até as bordas da tela (a lista tem 20 dp de margem)
-                    val extra = 20.dp.roundToPx()
-                    val p = m.measure(c.copy(minWidth = c.maxWidth + extra * 2, maxWidth = c.maxWidth + extra * 2))
-                    layout(c.maxWidth, p.height) { p.place(-extra, 0) }
-                }
+                // A lista corta o que passa da margem: o bloco fica dentro dela, com respiro.
                 .background(pal.accent)
-                .padding(horizontal = 20.dp, vertical = 10.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
             Text("Agora", color = pal.onAccent, fontFamily = pal.primaryFont, fontSize = 17.sp, fontWeight = FontWeight.Black, modifier = Modifier.width(74.dp))
             Text(time, color = pal.onAccent, fontFamily = pal.primaryFont, fontSize = 16.sp, fontWeight = FontWeight.Medium)

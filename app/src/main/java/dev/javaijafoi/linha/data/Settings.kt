@@ -163,7 +163,7 @@ enum class SearchBarMode(val key: String, val label: String) {
 }
 
 enum class DrawerFormat(val key: String, val label: String) {
-    LISTA("lista", "Lista A-Z"),
+    LISTA("lista", "Só nomes, sem ícones"),
     LISTA_ICONES("listaic", "Lista com ícones"),
     GRADE("grade", "Grade de ícones");
 
@@ -287,6 +287,8 @@ data class IcsFeed(
 
 data class LauncherSettings(
     val tema: Tema = Tema.CLASSICO,
+    /** Como a home estava antes de escolher um tema ("linha|densidade|relógio|posição"); volta ao escolher Linha. */
+    val preTema: String = "",
     val accent: Accent = Accent.LARANJA,
     val bg: Bg = Bg.PRETO,
     val font: FontChoice = FontChoice.INTER,
@@ -390,6 +392,7 @@ class SettingsStore(context: Context) {
 
         return LauncherSettings(
             tema = Tema.fromKey(prefs.getString("tema", null)),
+            preTema = prefs.getString("pre_tema", "") ?: "",
             accent = Accent.fromKey(prefs.getString("accent", null)),
             bg = Bg.fromKey(prefs.getString("bg", null)),
             font = FontChoice.fromKey(prefs.getString("font", null)),
@@ -508,6 +511,7 @@ class SettingsStore(context: Context) {
     private fun save(s: LauncherSettings) {
         prefs.edit()
             .putString("tema", s.tema.key)
+            .putString("pre_tema", s.preTema)
             .putString("accent", s.accent.key)
             .putString("bg", s.bg.key)
             .putString("font", s.font.key)
@@ -627,10 +631,21 @@ class SettingsStore(context: Context) {
  * Escolher um tema também arruma a home do jeito de quem o desenhou.
  * A gaveta (ícones, lista ou grade) e os ícones ficam como a pessoa deixou.
  */
-fun LauncherSettings.withTema(t: Tema): LauncherSettings = when (t) {
-    Tema.CLASSICO -> copy(tema = t)
-    Tema.PAPEL -> copy(tema = t, tlStyle = TlStyle.LIMPO, density = Density.NORMAL, clockSize = ClockSize.G, clockPos = ClockPos.ESQUERDA)
-    Tema.CABINE -> copy(tema = t, tlStyle = TlStyle.CARTOES, density = Density.COMPACTA, clockSize = ClockSize.M, clockPos = ClockPos.ESQUERDA)
-    Tema.RECREIO -> copy(tema = t, tlStyle = TlStyle.CARTOES, density = Density.FOLGADA, clockSize = ClockSize.G, clockPos = ClockPos.ESQUERDA)
-    Tema.GRADE -> copy(tema = t, tlStyle = TlStyle.LIMPO, density = Density.FOLGADA, clockSize = ClockSize.G, clockPos = ClockPos.ESQUERDA)
+fun LauncherSettings.withTema(t: Tema): LauncherSettings {
+    // Guarda como a pessoa tinha deixado a home (só na primeira troca saindo do Linha).
+    val snap = if (tema == Tema.CLASSICO) listOf(tlStyle.key, density.key, clockSize.key, clockPos.key).joinToString("|") else preTema
+    return when (t) {
+        Tema.CLASSICO -> {
+            val p = preTema.split("|")
+            if (p.size == 4) copy(
+                tema = t, preTema = "",
+                tlStyle = TlStyle.fromKey(p[0]), density = Density.fromKey(p[1]),
+                clockSize = ClockSize.fromKey(p[2]), clockPos = ClockPos.fromKey(p[3])
+            ) else copy(tema = t)
+        }
+        Tema.PAPEL -> copy(tema = t, preTema = snap, tlStyle = TlStyle.LIMPO, density = Density.NORMAL, clockSize = ClockSize.G, clockPos = ClockPos.ESQUERDA)
+        Tema.CABINE -> copy(tema = t, preTema = snap, tlStyle = TlStyle.CARTOES, density = Density.COMPACTA, clockSize = ClockSize.M, clockPos = ClockPos.ESQUERDA)
+        Tema.RECREIO -> copy(tema = t, preTema = snap, tlStyle = TlStyle.CARTOES, density = Density.FOLGADA, clockSize = ClockSize.G, clockPos = ClockPos.ESQUERDA)
+        Tema.GRADE -> copy(tema = t, preTema = snap, tlStyle = TlStyle.LIMPO, density = Density.FOLGADA, clockSize = ClockSize.G, clockPos = ClockPos.ESQUERDA)
+    }
 }

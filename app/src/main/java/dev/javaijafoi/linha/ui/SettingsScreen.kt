@@ -189,7 +189,10 @@ fun SettingsScreen(
                     OptionRow("Ícones dos apps", IconStyle.entries, settings.iconStyle, pal, label = { it.label }) { v ->
                         actions.onUpdate { it.copy(iconStyle = v) }
                     }
-                    Text("Pacotes, cores e fundo dos ícones ficam em 9. Opções avançadas.", color = pal.dim, fontSize = 11.5.sp)
+                    OptionRow("Gaveta", DrawerFormat.entries, settings.drawerFormat, pal, label = { it.label }) { v ->
+                        actions.onUpdate { it.copy(drawerFormat = v) }
+                    }
+                    Text("Trocar de tema não mexe nos ícones nem na gaveta. Pacotes, cores e fundo dos ícones ficam em 9. Opções avançadas.", color = pal.dim, fontSize = 11.5.sp)
                 }
             }
 

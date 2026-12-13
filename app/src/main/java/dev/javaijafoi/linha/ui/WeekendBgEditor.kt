@@ -36,6 +36,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.SideEffect
+import android.os.Build
+import android.view.ViewGroup
+import android.view.WindowManager
 
 /**
  * Telinha de ajuste da imagem de fundo do sofá: tela cheia, já com o véu do tema e um
@@ -53,6 +59,30 @@ fun WeekendBgEditor(
         onDismissRequest = onCancel,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
+        // Sem isto a janela do diálogo começa abaixo da barra de status e o rodapé
+        // (Cancelar/Centralizar/Usar) sai da tela por essa mesma altura.
+        val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect {
+            dialogWindow?.let { w ->
+                w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                // A imagem passa por baixo das barras; sem isto o sistema pinta a de status de preto.
+                w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+                @Suppress("DEPRECATION")
+                run {
+                    w.statusBarColor = android.graphics.Color.TRANSPARENT
+                    w.navigationBarColor = android.graphics.Color.TRANSPARENT
+                }
+                w.attributes = w.attributes.apply {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                        fitInsetsTypes = 0
+                    } else {
+                        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                        flags = flags or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                    }
+                }
+            }
+        }
         var box by remember { mutableStateOf(IntSize.Zero) }
         var frame by remember { mutableStateOf(initial) }
         val iw = image.width.toFloat()

@@ -331,10 +331,16 @@ fun HomeScreen(
         }
     }
 
+    // Modo fim de semana com imagem de fundo (some dentro dos jogos, que têm o tabuleiro do tema).
+    val weekendImage = rememberWeekendBg(if (weekend != null) settings.weekendBgStamp else 0L)
+    val showWeekendImage = weekendImage != null && weekend != null && !blockGestures
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(pal.backgroundBrush)
+            .then(
+                if (showWeekendImage && weekendImage != null) Modifier.weekendBackdrop(weekendImage, pal, BgFrame(settings.weekendBgX, settings.weekendBgY, settings.weekendBgZoom))
+                else Modifier.background(pal.backgroundBrush)
+            )
             .pointerInput(settings.homeDoubleTap, weekend != null, blockGestures) {
                 if (blockGestures) return@pointerInput
                 detectTapGestures(

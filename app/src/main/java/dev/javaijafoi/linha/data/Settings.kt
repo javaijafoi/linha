@@ -367,7 +367,13 @@ data class LauncherSettings(
     /** Telefone e Câmera continuam à mão no modo fim de semana. */
     val weekendKeepEssentials: Boolean = true,
     /** Rodapé no modo fim de semana: igual à home ou só os ícones pequenos no canto. */
-    val weekendFooter: WeekendFooter = WeekendFooter.CANTO
+    val weekendFooter: WeekendFooter = WeekendFooter.CANTO,
+    /** Imagem de fundo do sofá: 0 = sem imagem; senão, quando foi escolhida (recarrega ao trocar). */
+    val weekendBgStamp: Long = 0L,
+    /** Enquadramento da imagem: centro (0..1 na imagem) e zoom (1 = cobre a tela). */
+    val weekendBgX: Float = 0.5f,
+    val weekendBgY: Float = 0.5f,
+    val weekendBgZoom: Float = 1f
 ) {
     companion object {
         val DEFAULT_NEWS_SOURCES = setOf("g1", "tecnoblog", "folha")
@@ -472,7 +478,11 @@ class SettingsStore(context: Context) {
             weekendForce = WeekendForce.entries.getOrElse(prefs.getInt("weekend_force", 0)) { WeekendForce.NONE },
             weekendForceUntil = prefs.getLong("weekend_force_until", 0L),
             weekendKeepEssentials = prefs.getBoolean("weekend_keep_essentials", true),
-            weekendFooter = WeekendFooter.fromKey(prefs.getString("weekend_footer", null))
+            weekendFooter = WeekendFooter.fromKey(prefs.getString("weekend_footer", null)),
+            weekendBgStamp = prefs.getLong("weekend_bg_stamp", 0L),
+            weekendBgX = prefs.getFloat("weekend_bg_x", 0.5f),
+            weekendBgY = prefs.getFloat("weekend_bg_y", 0.5f),
+            weekendBgZoom = prefs.getFloat("weekend_bg_zoom", 1f)
         )
     }
 
@@ -576,6 +586,10 @@ class SettingsStore(context: Context) {
             .putLong("weekend_force_until", s.weekendForceUntil)
             .putBoolean("weekend_keep_essentials", s.weekendKeepEssentials)
             .putString("weekend_footer", s.weekendFooter.key)
+            .putLong("weekend_bg_stamp", s.weekendBgStamp)
+            .putFloat("weekend_bg_x", s.weekendBgX)
+            .putFloat("weekend_bg_y", s.weekendBgY)
+            .putFloat("weekend_bg_zoom", s.weekendBgZoom)
             .apply()
     }
 

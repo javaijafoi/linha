@@ -156,6 +156,8 @@ data class HomeActions(
     val onDismissNotif: (NotifItem) -> Unit,
     /** Some só do Linha (fica na barra do celular). */
     val onArchiveNotif: (NotifItem) -> Unit = {},
+    /** "Limpar tudo": apaga as que dá para apagar e arquiva as fixas. */
+    val onClearAllNotifs: (List<NotifItem>) -> Unit = {},
     val onReplyNotif: (NotifItem, NotifAction, String) -> Unit,
     val onMuteApp: (String) -> Unit,
     val onLaunchApp: (AppEntry) -> Unit,
@@ -195,6 +197,13 @@ fun HomeScreen(
 
     var monthExpanded by remember { mutableStateOf(false) }
     var showHiddenPast by remember { mutableStateOf(false) }
+    var confirmClearAll by remember { mutableStateOf(false) }
+    LaunchedEffect(confirmClearAll) {
+        if (confirmClearAll) {
+            kotlinx.coroutines.delay(3_000)
+            confirmClearAll = false
+        }
+    }
     var selectedDayKey by remember { mutableStateOf(todayKey) }
     var visibleDayKey by remember { mutableStateOf(todayKey) }
     var pinnedDayKey by remember { mutableStateOf<String?>(null) }
@@ -331,10 +340,16 @@ fun HomeScreen(
         }
     }
 
+    // Modo fim de semana com imagem de fundo (some dentro dos jogos, que têm o tabuleiro do tema).
+    val weekendImage = rememberWeekendBg(if (weekend != null) settings.weekendBgStamp else 0L)
+    val showWeekendImage = weekendImage != null && weekend != null && !blockGestures
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(pal.backgroundBrush)
+            .then(
+                if (showWeekendImage && weekendImage != null) Modifier.weekendBackdrop(weekendImage, pal, BgFrame(settings.weekendBgX, settings.weekendBgY, settings.weekendBgZoom))
+                else Modifier.background(pal.backgroundBrush)
+            )
             .pointerInput(settings.homeDoubleTap, weekend != null, blockGestures) {
                 if (blockGestures) return@pointerInput
                 detectTapGestures(
@@ -692,36 +707,77 @@ fun HomeScreen(
                         }
                     }
 
-                    if (timeline.hiddenPastCount > 0) {
+                    if (showPastBar(timeline)) {
                         item(key = "past:more") {
-                            val plural = if (timeline.hiddenPastCount > 1) "anteriores" else "anterior"
-                            val label = if (showHiddenPast) {
-                                "▴ ocultar ${timeline.hiddenPastCount} $plural"
-                            } else {
-                                "+${timeline.hiddenPastCount} $plural"
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .padding(vertical = 4.dp)
-                                    .pressSpringGesture()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (showHiddenPast) pal.cardBg else Color.Transparent)
-                                    .border(1.dp, if (showHiddenPast) pal.line else Color.Transparent, RoundedCornerShape(8.dp))
-                                    .clickable {
-                                        haptic(HapticKind.TICK)
-                                        showHiddenPast = !showHiddenPast
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(
-                                    text = label,
-                                    color = if (showHiddenPast) pal.accent else pal.muted,
-                                    fontFamily = pal.timeFont,
-                                    fontSize = 11.5.sp
-                                )
+                                if (timeline.hiddenPastCount > 0) {
+                                    val plural = if (timeline.hiddenPastCount > 1) "anteriores" else "anterior"
+                                    val label = if (showHiddenPast) {
+                                        "▴ ocultar ${timeline.hiddenPastCount} $plural"
+                                    } else {
+                                        "+${timeline.hiddenPastCount} $plural"
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(vertical = 4.dp)
+                                            .pressSpringGesture()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (showHiddenPast) pal.cardBg else Color.Transparent)
+                                            .border(1.dp, if (showHiddenPast) pal.line else Color.Transparent, RoundedCornerShape(8.dp))
+                                            .clickable {
+                                                haptic(HapticKind.TICK)
+                                                showHiddenPast = !showHiddenPast
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            color = if (showHiddenPast) pal.accent else pal.muted,
+                                            fontFamily = pal.timeFont,
+                                            fontSize = 11.5.sp
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.weight(1f))
+                                if (timeline.allNotifs.size >= 2) {
+                                    val n = timeline.allNotifs.size
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(vertical = 4.dp)
+                                            .pressSpringGesture()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (confirmClearAll) pal.accent.copy(alpha = 0.16f) else Color.Transparent)
+                                            .border(1.dp, if (confirmClearAll) pal.accent else Color.Transparent, RoundedCornerShape(8.dp))
+                                            .clickable {
+                                                if (confirmClearAll) {
+                                                    haptic(HapticKind.CONFIRM)
+                                                    confirmClearAll = false
+                                                    showHiddenPast = false
+                                                    expandedNotifId = null
+                                                    actions.onClearAllNotifs(timeline.allNotifs)
+                                                } else {
+                                                    haptic(HapticKind.TICK)
+                                                    confirmClearAll = true
+                                                }
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = if (confirmClearAll) "toque de novo p/ limpar $n" else "limpar tudo",
+                                            color = if (confirmClearAll) pal.accent else pal.muted,
+                                            fontFamily = pal.timeFont,
+                                            fontSize = 11.5.sp
+                                        )
+                                    }
+                                }
                             }
                         }
+                    }
 
+                    if (timeline.hiddenPastCount > 0) {
                         if (showHiddenPast) {
                             items(timeline.hiddenPastEntries, key = { "old:${it.id}" }) { entry ->
                                 val expanded = expandedNotifId == entry.id
@@ -1517,7 +1573,7 @@ private fun findTimelineDayIndex(
     var idx = 0
     if (data.updateVersion != null) idx++
     if (!data.hasNotifAccess) idx++
-    if (timeline.hiddenPastCount > 0) idx++
+    if (showPastBar(timeline)) idx++
     idx += timeline.pastEntries.size
     idx++ // "now:line"
     if (!data.hasCalendarPerm) idx++
@@ -2301,3 +2357,6 @@ private fun ThemedSearchBar(pal: Pal, onClick: () -> Unit) {
         }
     }
 }
+
+/** Barra acima das notificações: "+N anteriores" e/ou "limpar tudo". */
+internal fun showPastBar(t: TimelineModel): Boolean = t.hiddenPastCount > 0 || t.allNotifs.size >= 2

@@ -640,6 +640,7 @@ class MainActivity : ComponentActivity() {
                             onOpenCalendar = { ev -> openCalendarApp(ev) },
                             onDismissNotif = { item -> NotifStore.dismiss(item.key) },
                             onArchiveNotif = { item -> NotifStore.archive(item.key) },
+                            onClearAllNotifs = { items -> NotifStore.clearAll(items) },
                             onReplyNotif = { item, act, txt ->
                                 if (NotifStore.reply(this@MainActivity, act, txt)) {
                                     NotifStore.dismiss(item.key)

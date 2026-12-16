@@ -14,8 +14,8 @@ android {
         applicationId = "dev.javaijafoi.linha"
         minSdk = 29
         targetSdk = 35
-        versionCode = 32
-        versionName = "0.12.3"
+        versionCode = 34
+        versionName = "0.13.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

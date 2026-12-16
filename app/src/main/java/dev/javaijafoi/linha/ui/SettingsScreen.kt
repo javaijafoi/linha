@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -1176,6 +1177,7 @@ private fun WeekendSettings(
     }
 
     if (!advancedPart) {
+        WeekendBgPicker(settings, pal, onUpdate)
         Text(
             text = "Troca a agenda, o clima e as notificações por um relógio grande e 5 jogos (Bolhas, Palavra, Sudoku, Somar e Cores); o rodapé e a gaveta continuam. O switch do sofá no topo da home liga e desliga o modo. Para ligar sozinho em dias e horários, veja Opções avançadas, item 12.",
             color = pal.dim,
@@ -1243,12 +1245,204 @@ private fun WeekendSettings(
     }
 
     Text(
-        text = "Em \"Só ícones no canto\", a barra de busca some e os ícones do rodapé ficam pequenos no canto; deslizar para cima abre a gaveta. Segurar o relógio só sai até a tela apagar; para desligar de verdade, use o switch do sofá no topo da home ou \"Ligar agora\" nos Ajustes (item 6). As notificações somem só do Linha: o Android continua avisando como sempre (para silenciar tudo, use o Não perturbe do sistema). Os jogos funcionam sem internet e não guardam placar.",
+        text = "Em \"Só ícones no canto\", a barra de busca some e os ícones do rodapé ficam pequenos no canto; deslizar para cima abre a gaveta. Segurar o relógio só sai até a tela apagar; para desligar de verdade, use o switch do sofá no topo da home ou \"Ligar agora\" nos Ajustes (item 6). As notificações somem só do Linha: o Android continua avisando como sempre (para silenciar tudo, use o Não perturbe do sistema). Os jogos funcionam sem internet e o placar fica só neste aparelho.",
         color = pal.dim,
         fontSize = 12.sp
     )
 }
 
+
+/** Imagem de fundo da tela do sofá: qualquer foto da galeria ou uma sugestão, com telinha de ajuste. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WeekendBgPicker(
+    settings: LauncherSettings,
+    pal: Pal,
+    onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var busy by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var failed by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    // Telinha de ajuste: null = fechada; "novo" = imagem recém-escolhida; "atual" = reenquadrar a que já está.
+    var editing by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    var editKey by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(0L) }
+    var packDone by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(-1) }
+    var packReady by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(dev.javaijafoi.linha.data.WeekendBg.packReady(context)) }
+    var packFailed by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+
+    fun openNew(ok: Boolean) {
+        busy = false
+        if (ok) { editKey = System.currentTimeMillis(); editing = "novo" } else failed = true
+    }
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = true
+        failed = false
+        scope.launch { openNew(dev.javaijafoi.linha.data.WeekendBg.preparePending(context, uri)) }
+    }
+    val pick = {
+        picker.launch(
+            androidx.activity.result.PickVisualMediaRequest(
+                androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
+            )
+        )
+    }
+    val has = settings.weekendBgStamp != 0L
+    val thumb = rememberImageFile(if (has) dev.javaijafoi.linha.data.WeekendBg.file(context) else null, settings.weekendBgStamp, 400)
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .width(44.dp)
+                .height(78.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0xFF1A1B1E))
+                .border(1.dp, Color(0xFF33333A), RoundedCornerShape(8.dp))
+                .clickable { if (busy) Unit else if (has) { editKey = System.currentTimeMillis(); editing = "atual" } else pick() }
+        ) {
+            if (thumb != null) {
+                androidx.compose.foundation.Image(
+                    bitmap = thumb,
+                    contentDescription = null,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Text("+", color = pal.muted, fontSize = 20.sp)
+            }
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text("Imagem de fundo", color = pal.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(
+                text = when {
+                    busy -> "preparando a imagem…"
+                    failed -> "não deu para abrir essa imagem; tente outra"
+                    has -> "aparece atrás do relógio, com um véu do tema para ler bem"
+                    else -> "nenhuma: escolha qualquer foto da galeria ou uma sugestão"
+                },
+                color = pal.muted,
+                fontSize = 12.sp
+            )
+        }
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        BgChip(if (has) "Trocar pela galeria" else "Escolher da galeria", pal, accent = true) { if (!busy) pick() }
+        if (has) {
+            BgChip("Ajustar", pal) { editKey = System.currentTimeMillis(); editing = "atual" }
+            BgChip("Tirar", pal) {
+                dev.javaijafoi.linha.data.WeekendBg.clear(context)
+                onUpdate { it.copy(weekendBgStamp = 0L, weekendBgX = 0.5f, weekendBgY = 0.5f, weekendBgZoom = 1f) }
+            }
+        }
+    }
+
+    // Sugestões: 5 imagens de domínio público, baixadas só se a pessoa quiser (não vêm no APK).
+    if (packReady) {
+        Text("Sugestões", color = pal.muted, fontSize = 12.5.sp)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+        ) {
+            dev.javaijafoi.linha.data.WeekendBg.SUGGESTIONS.forEach { s ->
+                val img = rememberImageFile(dev.javaijafoi.linha.data.WeekendBg.suggestionFile(context, s), "sug", 360)
+                Column(
+                    modifier = Modifier
+                        .width(64.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            if (busy) return@clickable
+                            busy = true
+                            failed = false
+                            scope.launch { openNew(dev.javaijafoi.linha.data.WeekendBg.preparePending(context, s)) }
+                        }
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(64.dp)
+                            .height(112.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF1A1B1E))
+                    ) {
+                        if (img != null) androidx.compose.foundation.Image(
+                            bitmap = img,
+                            contentDescription = s.title,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    Text(s.title, color = pal.muted, fontSize = 10.5.sp, maxLines = 2, lineHeight = 12.sp, modifier = Modifier.padding(top = 3.dp))
+                }
+            }
+        }
+        Text(
+            text = "Domínio público: " + dev.javaijafoi.linha.data.WeekendBg.SUGGESTIONS.joinToString(" · ") { it.credit } + ".",
+            color = pal.dim,
+            fontSize = 11.sp
+        )
+    } else {
+        BgChip(
+            when {
+                packDone >= 0 -> "Baixando sugestões… $packDone de 5"
+                packFailed -> "Sem conexão; tocar para tentar de novo"
+                else -> "Baixar 5 sugestões (fantasia e espaço, ~3 MB)"
+            },
+            pal
+        ) {
+            if (packDone >= 0) return@BgChip
+            packDone = 0
+            packFailed = false
+            scope.launch {
+                val ok = dev.javaijafoi.linha.data.WeekendBg.downloadPack(context) { packDone = it }
+                packDone = -1
+                packReady = dev.javaijafoi.linha.data.WeekendBg.packReady(context)
+                packFailed = !ok
+            }
+        }
+    }
+
+    val mode = editing
+    if (mode != null) {
+        val file = if (mode == "novo") dev.javaijafoi.linha.data.WeekendBg.pendingFile(context) else dev.javaijafoi.linha.data.WeekendBg.file(context)
+        val img = rememberImageFile(file, editKey)
+        if (img != null) {
+            WeekendBgEditor(
+                image = img,
+                pal = paletteFor(settings),
+                initial = if (mode == "novo") BgFrame() else BgFrame(settings.weekendBgX, settings.weekendBgY, settings.weekendBgZoom),
+                onCancel = {
+                    if (mode == "novo") dev.javaijafoi.linha.data.WeekendBg.clearPending(context)
+                    editing = null
+                },
+                onSave = { f ->
+                    editing = null
+                    scope.launch {
+                        val stamp = if (mode == "novo") dev.javaijafoi.linha.data.WeekendBg.commitPending(context) else settings.weekendBgStamp
+                        if (stamp != null) onUpdate { it.copy(weekendBgStamp = stamp, weekendBgX = f.x, weekendBgY = f.y, weekendBgZoom = f.zoom) }
+                        else failed = true
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun BgChip(label: String, pal: Pal, accent: Boolean = false, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(9.dp))
+            .border(1.dp, if (accent) pal.accent else Color(0xFF33333A), RoundedCornerShape(9.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 9.dp)
+    ) { Text(label, color = if (accent) pal.accent else pal.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
+}
 
 /** Número do grupo nos Ajustes, para a pessoa saber onde está ("3. Rodapé da home"). */
 @Composable

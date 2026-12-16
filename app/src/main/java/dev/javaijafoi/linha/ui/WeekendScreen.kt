@@ -163,6 +163,7 @@ fun WeekendContent(
         if (g == null) {
             WeekendHome(
                 pal = pal,
+                hasImage = settings.weekendBgStamp != 0L,
                 nowMs = now,
                 untilMs = untilMs,
                 peek = peek,
@@ -212,6 +213,8 @@ internal fun weekendUntilText(nowMs: Long, untilMs: Long?): String {
 @Composable
 private fun WeekendHome(
     pal: Pal,
+    /** Tem imagem de fundo: texto pequeno na tinta do tema, sombra atrás do relógio, cartões translúcidos. */
+    hasImage: Boolean,
     nowMs: Long,
     untilMs: Long?,
     peek: Boolean,
@@ -223,12 +226,15 @@ private fun WeekendHome(
     val scope = rememberCoroutineScope()
     val hold = remember { Animatable(0f) }
     val exitNow by rememberUpdatedState(onExit)
+    // Com imagem de fundo o cinza não dá contraste: texto pequeno vai na tinta do tema.
+    val small = if (hasImage) pal.ink else pal.muted
+    val tiny = if (hasImage) pal.ink.copy(alpha = 0.9f) else pal.dim
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Text(
                 text = SimpleDateFormat("EEEE, d 'de' MMMM", ptBrLocale).format(Date(nowMs)),
-                color = pal.muted,
+                color = small,
                 fontFamily = pal.primaryFont,
                 fontSize = 15.sp,
                 modifier = Modifier.weight(1f)
@@ -236,13 +242,19 @@ private fun WeekendHome(
             Icon(
                 imageVector = Icons.Rounded.Settings,
                 contentDescription = "Ajustes",
-                tint = pal.dim.copy(alpha = 0.7f),
+                tint = if (hasImage) pal.ink.copy(alpha = 0.9f) else pal.dim.copy(alpha = 0.7f),
                 modifier = Modifier
                     .size(20.dp)
                     .clickable { onOpenSettings() }
             )
         }
-        Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .then(if (hasImage) Modifier.weekendClockShade(pal) else Modifier),
+            contentAlignment = Alignment.Center
+        ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 // Segurar o relógio 1,5 s volta para a semana; a linha do "agora" enche enquanto segura.
                 Column(
@@ -295,7 +307,7 @@ private fun WeekendHome(
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = if (hold.value > 0f) "continue segurando…" else if (peek) "de boa por um tempinho" else weekendUntilText(nowMs, untilMs),
-                        color = pal.muted,
+                        color = small,
                         fontFamily = pal.primaryFont,
                         fontSize = 14.sp
                     )
@@ -304,7 +316,7 @@ private fun WeekendHome(
                 Text(
                     text = if (peek) "segure o relógio para voltar à semana"
                     else "segure o relógio para espiar a semana",
-                    color = pal.dim,
+                    color = tiny,
                     fontFamily = pal.primaryFont,
                     fontSize = 12.sp
                 )
@@ -321,7 +333,7 @@ private fun WeekendHome(
             if (i > 0) Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 row.forEach { g ->
-                    GameCard(g, pal, statsLine(g, stats.getValue(g)), Modifier.weight(1f)) { haptic(HapticKind.TICK); onPick(g) }
+                    GameCard(g, pal, statsLine(g, stats.getValue(g)), Modifier.weight(1f), hasImage) { haptic(HapticKind.TICK); onPick(g) }
                 }
             }
         }
@@ -329,7 +341,7 @@ private fun WeekendHome(
         if (total > 0) {
             Text(
                 text = "placar do modo: ${pts(total)} pontos",
-                color = pal.dim,
+                color = tiny,
                 fontFamily = pal.primaryFont,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(start = 4.dp, top = 10.dp)
@@ -340,12 +352,18 @@ private fun WeekendHome(
 }
 
 @Composable
-private fun GameCard(game: FdsGame, pal: Pal, stats: String?, modifier: Modifier, onClick: () -> Unit) {
+private fun GameCard(game: FdsGame, pal: Pal, stats: String?, modifier: Modifier, hasImage: Boolean, onClick: () -> Unit) {
+    // Com imagem: cartão quase cheio (o Clássico usa um grafite translúcido no lugar do branco 7%).
+    val cardBg = when {
+        !hasImage -> pal.cardBg
+        pal.tema == dev.javaijafoi.linha.data.Tema.CLASSICO -> Color(0xFF141519).copy(alpha = 0.78f)
+        else -> pal.cardBg.copy(alpha = 0.88f)
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .clip(RoundedCornerShape(gameSkin(pal).corner))
-            .background(pal.cardBg)
+            .background(cardBg)
             .border(1.dp, pal.line.copy(alpha = if (pal.tema == dev.javaijafoi.linha.data.Tema.CABINE) 1f else 0.6f), RoundedCornerShape(gameSkin(pal).corner))
             .clickable { onClick() }
             .padding(horizontal = 14.dp, vertical = 14.dp)

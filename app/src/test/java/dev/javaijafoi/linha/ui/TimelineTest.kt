@@ -66,6 +66,23 @@ class TimelineTest {
     }
 
     @Test
+    fun moreThanTenRowsCollapseOldestIntoAnteriores() {
+        val now = calAt(15, 50)
+        val notifs = (0 until 14).map { i ->
+            notif("k$i", "com.app$i", "App $i", "App $i", "Msg $i", calAt(15, 30) + i * 60_000L)
+        } + notif("old", "com.wa", "WhatsApp", "Ana", "Antiga", calAt(10, 0))
+        val settings = LauncherSettings(pastHours = 3, groupNotifs = false)
+
+        val model = buildTimeline(now, settings, notifs, emptyList(), null, null)
+
+        assertEquals(10, model.pastEntries.size)
+        assertEquals("App 4: Msg 4", model.pastEntries.first().title) // as 10 mais recentes ficam
+        assertEquals(5, model.hiddenPastCount) // 1 antiga + 4 que passaram da 10ª
+        assertEquals(5, model.hiddenPastEntries.size)
+        assertEquals(15, model.allNotifs.size)
+    }
+
+    @Test
     fun ungroupedNotifsAppearIndividually() {
         val now = calAt(15, 50)
         val notifs = listOf(

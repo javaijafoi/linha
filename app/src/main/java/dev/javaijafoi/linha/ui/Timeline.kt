@@ -52,8 +52,13 @@ data class TimelineModel(
     val tomorrowLabel: String,
     val tomorrowEntries: List<Entry>,
     val futureDays: List<DaySection> = emptyList(),
-    val eventDayKeys: Set<String> = emptySet()
+    val eventDayKeys: Set<String> = emptySet(),
+    /** Todas as notificações da home (visíveis e guardadas), para o "limpar tudo". */
+    val allNotifs: List<NotifItem> = emptyList()
 )
+
+/** Quantas linhas de notificação ficam soltas acima do "agora"; o resto vai para o "+N anteriores". */
+const val MAX_VISIBLE_NOTIF_ROWS = 10
 
 private val ptBr = Locale("pt", "BR")
 
@@ -166,9 +171,12 @@ fun buildTimeline(
     val unmuted = notifs.filter { it.packageName !in settings.mutedNotifPackages }
     val visibleNotifs = unmuted.filter { (nowMs - it.postTimeMs) in -60_000L..windowMs }
     val olderNotifs = unmuted.filter { (nowMs - it.postTimeMs) > windowMs }
-    val hiddenPastCount = olderNotifs.size
-    val pastEntries = buildNotifEntries(visibleNotifs, settings.groupNotifs)
-    val hiddenPastEntries = buildNotifEntries(olderNotifs, settings.groupNotifs)
+    // Mais de 10 linhas: as mais recentes ficam à vista, as mais velhas se juntam às anteriores.
+    val recentEntries = buildNotifEntries(visibleNotifs, settings.groupNotifs)
+    val overflow = (recentEntries.size - MAX_VISIBLE_NOTIF_ROWS).coerceAtLeast(0)
+    val pastEntries = recentEntries.drop(overflow)
+    val hiddenPastEntries = buildNotifEntries(olderNotifs, settings.groupNotifs) + recentEntries.take(overflow)
+    val hiddenPastCount = hiddenPastEntries.sumOf { it.notifItems.size }
 
     val startOfToday = startOfDayMs(nowMs)
     val startOfTomorrow = Calendar.getInstance().apply {
@@ -305,7 +313,8 @@ fun buildTimeline(
         tomorrowLabel = tomorrowLabel,
         tomorrowEntries = tomorrowVisible,
         futureDays = futureDays,
-        eventDayKeys = eventDayKeys
+        eventDayKeys = eventDayKeys,
+        allNotifs = unmuted
     )
 }
 

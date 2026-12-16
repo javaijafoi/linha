@@ -105,6 +105,25 @@ object NotifStore {
         _notifs.value = _notifs.value.filterNot { it.key == key }
     }
 
+    /** Limpar tudo: apaga do celular as que dá; as fixas só saem do Linha (arquivadas). */
+    fun clearAll(items: List<NotifItem>) {
+        if (items.isEmpty()) return
+        val keys = items.map { it.key }.toSet()
+        var archivedAny = false
+        for (item in items) {
+            if (item.dismissible) {
+                try {
+                    listenerRef?.cancelNotification(item.key)
+                } catch (_: Throwable) {
+                }
+            } else {
+                archivedAny = archived.add(item.key) || archivedAny
+            }
+        }
+        if (archivedAny) saveArchived()
+        _notifs.value = _notifs.value.filterNot { it.key in keys }
+    }
+
     /**
      * Opções para disparar o PendingIntent de outro app. No Android 14+ quem dispara precisa
      * emprestar a permissão de abrir tela; sem isso o sistema bloqueia em silêncio
